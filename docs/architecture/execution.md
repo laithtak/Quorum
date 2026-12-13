@@ -32,7 +32,10 @@ can contain private data. Use a UUID for optional request_id correlation.
 | SYNTHESIZING | COMPLETED, PARTIALLY_COMPLETED, FAILED, CANCELLED |
 | Any terminal | None |
 
-ROUTING, VERIFYING and BUDGET_EXHAUSTED are reserved and
+With [resource policies](resource-management.md), EXECUTING, DELIBERATING and
+SYNTHESIZING can also end in BUDGET_EXHAUSTED. Its sole terminal event is
+budget.exhausted. Inspect record.budget for the reason, candidate ID, held
+charges and remaining resources. ROUTING and VERIFYING are reserved and
 unreachable. One failed proposal can still yield a partial answer. Failed proposals stay outside model prompts.
 Judge errors produce an assessment. Synthesis failures propagate. A failed run has no session commit.
 
@@ -44,7 +47,7 @@ serializes journal writes synchronously on the owning event loop. Concurrent
 model completions appear in observed order. Transcript order follows the
 roster. A record retains the last 512 events and all per-call outcomes.
 Use the first sequence to detect truncation. Outcomes scale with logical
-calls until item 05 introduces budgets.
+calls. Configure max_model_calls and max_provider_attempts to bound retention.
 
 | Type | Meaning |
 |---|---|

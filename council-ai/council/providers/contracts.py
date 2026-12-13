@@ -67,6 +67,7 @@ class BreakerPolicy(Contract):
 class Rates(Contract):
     """Developer-supplied USD per million tokens."""
 
+    version: int = Field(default=1, strict=True, ge=1, le=2**31 - 1)
     input_usd: float = Field(ge=0, le=1e100)
     output_usd: float = Field(ge=0, le=1e100)
 

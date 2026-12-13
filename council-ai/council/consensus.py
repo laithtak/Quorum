@@ -21,6 +21,7 @@ from .counselor import Counselor
 from .execution import Journal, Round
 from .models import TurnRecord
 from .providers.base import Message
+from .resources import Exhausted
 
 MAX_RESPONSE = 16384
 MAX_INPUT = 65536
@@ -79,6 +80,8 @@ async def _judge(
                 [Message(role="user", content=instruction), Message(role="user", content=data)],
                 judge=True,
             )
+        except Exhausted:
+            raise
         except Exception:  # noqa: BLE001 - SDK errors are not safe to serialize
             return None, "provider_error"
         try:

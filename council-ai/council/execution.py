@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .agreement import Policy, Summary
 from .providers.contracts import Attempt, Reference
+from .resources import BudgetSummary, Ledger, ResourceEvent
 from .usage import TokenUsage
 
 
@@ -77,6 +78,18 @@ class Outcome(ModelCall):
 
 
 Kind = Literal[
+    "budget.initialized",
+    "budget.reserved",
+    "budget.dispatched",
+    "budget.released",
+    "budget.reconciled",
+    "budget.uncertain",
+    "budget.rejected",
+    "budget.overrun",
+    "budget.exhausted",
+    "deadline.exceeded",
+    "context.compacted",
+    "context.rejected",
     "provider.attempt.started",
     "provider.attempt.completed",
     "provider.attempt.failed",
@@ -115,6 +128,9 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+Payload = ResourceEvent | Outcome | ModelCall | Round | Summary | Attempt | Reference | None
+
+
 class Event(Frozen):
     event_id: UUID = Field(default_factory=uuid4)
     run_id: UUID
@@ -123,11 +139,13 @@ class Event(Frozen):
     timestamp: datetime = Field(default_factory=utcnow)
     state: State
     type: Kind
-    payload: Outcome | ModelCall | Round | Summary | Attempt | Reference | None = None
+    payload: Payload = None
 
     @model_validator(mode="after")
     def check_payload(self) -> Event:
-        if self.type.startswith("provider.") or self.type == "usage.reconciled":
+        if self.type.startswith(("budget.", "deadline.", "context.")):
+            valid = isinstance(self.payload, ResourceEvent)
+        elif self.type.startswith("provider.") or self.type == "usage.reconciled":
             valid = isinstance(self.payload, Reference) and self.payload.run_id == self.run_id
             if (
                 self.type == "usage.reconciled"
@@ -173,10 +191,13 @@ class Record(Frozen):
     events: tuple[Event, ...]
     outcomes: tuple[Outcome, ...]
     assessments: tuple[Summary, ...] = ()
+    budget: BudgetSummary | None = None
     attempts: tuple[Attempt, ...] = ()
 
     @property
     def cost_complete(self) -> bool:
+        if self.budget:
+            return self.budget.cost_complete
         return all(a.pricing != "unknown" for a in self.attempts)
 
 
@@ -203,14 +224,16 @@ class Journal:
         self.history: tuple[tuple[str, str], ...] = ()
         self.revision: int | None = None
         self.record: Record | None = None
+        self.ledger: Ledger | None = None
         self.emit("run.started")
 
     def emit(
         self,
         kind: Kind,
-        payload: Outcome | ModelCall | Round | Summary | Attempt | Reference | None = None,
+        payload: Payload = None,
     ) -> None:
         if self.record is not None or kind in {
+            "budget.exhausted",
             "run.failed",
             "run.cancelled",
             "run.completed",
@@ -222,7 +245,7 @@ class Journal:
     def _append(
         self,
         kind: Kind,
-        payload: Outcome | ModelCall | Round | Summary | Attempt | Reference | None = None,
+        payload: Payload = None,
     ) -> None:
         event = Event(
             run_id=self.run_id,
@@ -235,10 +258,10 @@ class Journal:
         self.events.append(event)
 
     def transition(self, target: State) -> None:
-        if self.record is not None or target not in _NEXT[self.state] | {
-            State.FAILED,
-            State.CANCELLED,
-        }:
+        allowed = _NEXT.get(self.state, set()) | {State.FAILED, State.CANCELLED}
+        if self.ledger and self.ledger.reason:
+            allowed.add(State.BUDGET_EXHAUSTED)
+        if self.record is not None or target not in allowed:
             raise ValueError(f"Invalid transition {self.state} -> {target}")
         self.state = target
         if target in _NEXT:
@@ -251,13 +274,24 @@ class Journal:
             kind = "run.cancelled"
         elif target == State.ABSTAINED:
             kind = "run.abstained"
-        self._append(kind)
+        if target == State.BUDGET_EXHAUSTED and self.ledger:
+            self._append(
+                "budget.exhausted",
+                ResourceEvent(
+                    reason=self.ledger.reason,
+                    available=self.ledger.balance(),
+                    remaining_ms=0 if self.ledger.reason == "deadline" else None,
+                ),
+            )
+        else:
+            self._append(kind)
         self.record = Record(
             run_id=self.run_id,
             request_id=self.request_id,
             session_id=self.session_id,
             revision=self.revision,
             history_size=len(self.history),
+            budget=self.ledger.snapshot() if self.ledger else None,
             settings=self.settings,
             state=target,
             created_at=self.created,
@@ -269,9 +303,13 @@ class Journal:
             attempts=tuple(self.attempts),
             assessments=tuple(self.assessments),
         )
+        if self.ledger:
+            self.ledger.history = []
         self.history = ()
 
     def begin(self, slot: int) -> ModelCall:
+        if self.ledger:
+            self.ledger.begin()
         call = ModelCall(slot=slot, call=self.sequence + 1)
         self.emit("model.started", call)
         return call

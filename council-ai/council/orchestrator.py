@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Coroutine
 from copy import copy
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Any, TypeVar
 from uuid import UUID
 
 from .agreement import Assessment, Candidate, Decision, Policy
@@ -18,6 +19,7 @@ from .middleware import MiddlewareStack
 from .models import TurnRecord
 from .providers.base import Message
 from .providers.contracts import Category, NoUsableProposals, ProviderError
+from .resources import Budget, Exhausted, Ledger
 from .synthesis import (
     SYNTHESIS_PROMPT,
     ConsensusChecker,
@@ -27,6 +29,8 @@ from .synthesis import (
     VotingSynthesizer,
 )
 from .usage import CounselorUsage
+
+T = TypeVar("T")
 
 # Re-export TurnRecord for backward compatibility
 __all__ = [
@@ -97,6 +101,7 @@ class Orchestrator:
         middleware: MiddlewareStack | None = None,
         synthesis_engine: SynthesisEngine | None = None,
         consensus_policy: Policy | None = None,
+        budget: Budget | None = None,
     ) -> None:
         if not counselors:
             raise ValueError("Council needs at least one counselor.")
@@ -105,6 +110,7 @@ class Orchestrator:
         if until_consensus and max_rounds < 1:
             raise ValueError("max_rounds must be at least 1 in until-consensus mode.")
 
+        self.budget = budget
         self.counselors = counselors
         self.rounds = rounds
         self.consensus_policy = consensus_policy
@@ -182,6 +188,73 @@ class Run:
             raise ValueError("Duplicate counselor instance in voting roster")
         self.counselors = [c.scoped(self._journal, i) for i, c in enumerate(owner.counselors)]
         self.result = DeliberationResult(query=query)
+        self.ready: dict[int, Proposal] = {}
+        if owner.budget is not None or any(
+            p and p.config.context_window is not None
+            for c in self.counselors
+            for p in (c.provider, c.fallback)
+        ):
+            j = self._journal
+            j.ledger = Ledger(
+                owner.budget if owner.budget is not None else Budget(), j.run_id, j.start, j.emit
+            )
+
+    async def _bounded(self, work: Coroutine[Any, Any, T]) -> T:
+        """Cancel only engine work. A stream consumer never owns the timer."""
+        ledger = self._journal.ledger
+        if not ledger:
+            return await work
+        try:
+            ledger.check()
+        except Exhausted:
+            work.close()
+            raise
+        if ledger.end is None:
+            return await work
+        task = asyncio.create_task(work)
+        try:
+            done, _ = await asyncio.wait({task}, timeout=ledger.remaining())
+            if not done:
+                ledger.reject("deadline")
+            value = task.result()
+            if ledger.remaining() == 0:
+                ledger.reject("deadline")
+            return value
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    def _degrade(self, ledger: Ledger, number: int, parents: tuple[str, ...]) -> str:
+        result = self.result
+        existing = {c.id for c in result.candidates}
+        for slot, p in sorted(self.ready.items()):
+            key = f"r{number}c{slot}"
+            if p.failed or key in existing:
+                continue
+            c = p.member
+            actual = c.fallback if c.last_fallback and c.fallback else c.provider
+            result.candidates.append(
+                Candidate(
+                    id=key,
+                    counselor_id=slot,
+                    model=actual.model_name,
+                    provider=actual.provider_name,
+                    round=number,
+                    content=p.text,
+                    outcome="success",
+                    parents=parents,
+                )
+            )
+            if not self.settings.parallel:
+                parents += (key,)
+        if ledger.policy.exhaustion == "best_available":
+            valid = [c for c in result.candidates if c.outcome == "success"]
+            if valid:
+                chosen = max(valid, key=lambda c: (c.round, -c.counselor_id))
+                ledger.candidate_id = chosen.id
+                return chosen.content
+        return ""
 
     @property
     def record(self) -> Record | None:
@@ -238,21 +311,38 @@ class Run:
             )
 
     async def _round(self, discussion: list[Message]) -> list[Proposal]:
+        ledger = self._journal.ledger
         if self.settings.parallel:
-            tasks = [
-                asyncio.create_task(self._propose(c, list(discussion))) for c in self.counselors
-            ]
+            members = iter(enumerate(self.counselors))
+
+            async def worker() -> None:
+                for slot, c in members:
+                    if ledger and ledger.reason:
+                        return
+                    try:
+                        self.ready[slot] = await self._propose(c, list(discussion))
+                    except Exhausted:
+                        return
+
+            width = len(self.counselors)
+            if ledger and ledger.policy.max_concurrent_calls:
+                width = min(width, 2 * ledger.policy.max_concurrent_calls)
+            tasks = [asyncio.create_task(worker()) for _ in range(width)]
             try:
-                return list(await asyncio.gather(*tasks))
+                await asyncio.gather(*tasks)
+                if ledger:
+                    ledger.check()
+                return [self.ready[i] for i in range(len(self.counselors))]
             finally:
                 for task in tasks:
                     if not task.done():
                         task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
-        proposals = []
+        proposals: list[Proposal] = []
         current = list(discussion)
         for member in self.counselors:
             proposal = await self._propose(member, current)
+            self.ready[len(proposals)] = proposal
             proposals.append(proposal)
             if not proposal.failed and proposal.text.strip():
                 current.append(
@@ -268,25 +358,38 @@ class Run:
             raise ValueError("Run already consumed")
         result = self.result
         cfg = self.settings
+        ledger = journal.ledger
+        number = 0
+        parents: tuple[str, ...] = ()
         try:
             journal.transition(State.EXECUTING)
+            if ledger:
+                ledger.check()
             if self.memory:
                 journal.revision = self.memory.revision
                 journal.history = tuple((m.role, m.content) for m in self.memory.get_context())
             discussion = [Message(role=r, content=t) for r, t in journal.history]
+            if ledger:
+                ledger.history = list(discussion)
+                ledger.check()
             discussion.append(Message(role="user", content=result.query))
             if self.middleware:
-                await self.middleware.before_deliberation(result.query, self.counselors)
+                await self._bounded(
+                    self.middleware.before_deliberation(result.query, self.counselors)
+                )
             limit = cfg.max_rounds if cfg.until_consensus else cfg.rounds
             previous: list[Candidate] = []
             for number in range(1, limit + 1):
+                self.ready.clear()
+                parents = tuple(c.id for c in previous if c.outcome == "success")
+                if ledger:
+                    ledger.begin(round_start=True)
                 journal.transition(State.DELIBERATING)
                 stage = Round(number=number)
                 journal.emit("deliberation.round.started", stage)
-                proposals = await self._round(discussion)
+                proposals = await self._bounded(self._round(discussion))
                 current: list[Candidate] = []
                 valid_turns: list[TurnRecord] = []
-                parents = tuple(c.id for c in previous if c.outcome == "success")
                 for slot, proposal in enumerate(proposals):
                     c = proposal.member
                     actual = c.fallback if c.last_fallback and c.fallback else c.provider
@@ -314,20 +417,25 @@ class Run:
                         if not cfg.parallel:
                             parents += (candidate.id,)
                     yield turn
+                    if ledger:
+                        ledger.check()
+                self.ready.clear()
                 previous = current
                 result.rounds_completed = number
                 if cfg.consensus_policy and (cfg.until_consensus or number == limit):
                     slot = cfg.judge_index % len(self.counselors)
                     judge = self.counselors[slot]
-                    report = await assess(
-                        journal,
-                        judge,
-                        slot,
-                        result.query,
-                        current,
-                        cfg.consensus_policy,
-                        last=number == limit,
-                        fixed=not cfg.until_consensus,
+                    report = await self._bounded(
+                        assess(
+                            journal,
+                            judge,
+                            slot,
+                            result.query,
+                            current,
+                            cfg.consensus_policy,
+                            last=number == limit,
+                            fixed=not cfg.until_consensus,
+                        )
                     )
                     result.assessments.append(report)
                     result.stopping_decision = report.decision
@@ -339,6 +447,9 @@ class Run:
                     )
                     result.turns.append(verdict)
                     yield verdict
+                if ledger:
+                    ledger.check()
+                    ledger.completed = number
                 journal.emit("deliberation.round.completed", stage)
                 insufficient = (
                     cfg.until_consensus and result.stopping_decision == Decision.INSUFFICIENT
@@ -374,17 +485,23 @@ class Run:
                 members = [members[c.counselor_id] for c in current if c.outcome == "success"]
                 if not members:
                     raise ValueError("No valid proposals for voting")
-            final, extra = await self.engine.synthesize(members, discussion, valid_turns)
+            final, extra = await self._bounded(
+                self.engine.synthesize(members, discussion, valid_turns)
+            )
             if not isinstance(final, str):
                 raise TypeError("Invalid synthesis result")
             journal.emit("synthesis.completed")
             for turn in extra:
                 result.turns.append(turn)
                 yield turn
+                if ledger:
+                    ledger.check()
             result.final_response = final
             result.usage, result.total_cost_usd = self._aggregate_usage()
             if self.middleware:
-                await self.middleware.after_deliberation(result.query, result)
+                await self._bounded(self.middleware.after_deliberation(result.query, result))
+            if ledger:
+                ledger.check()
             if (
                 self.memory
                 and journal.revision is not None
@@ -395,6 +512,12 @@ class Run:
                 o.status == "failed" for o in journal.outcomes
             ) or result.stopping_decision not in (None, Decision.AGREEMENT)
             journal.transition(State.PARTIALLY_COMPLETED if partial else State.COMPLETED)
+        except Exhausted:
+            if not ledger or not ledger.reason:
+                journal.transition(State.FAILED)
+                raise
+            final = result.final_response = self._degrade(ledger, number, parents)
+            journal.transition(State.BUDGET_EXHAUSTED)
         except (asyncio.CancelledError, GeneratorExit):
             if journal.record is None:
                 journal.transition(State.CANCELLED)

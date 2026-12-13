@@ -1,0 +1,215 @@
+[
+  {
+    "case": "single-low-cost",
+    "input": "2 + 2",
+    "members": 1,
+    "rounds": 1,
+    "parallel": false,
+    "mode": "ok",
+    "budget": {
+      "max_cost_usd": "0.000060"
+    },
+    "expected": {
+      "dispatches": 2,
+      "input_tokens": 20,
+      "output_tokens": 40,
+      "cost_usd": "0.000060",
+      "uncertain_usd": "0.000000",
+      "status": "completed",
+      "reason": null,
+      "complete": true
+    }
+  },
+  {
+    "case": "fixed-multi",
+    "input": "2 + 2",
+    "members": 2,
+    "rounds": 2,
+    "parallel": false,
+    "mode": "ok",
+    "budget": {
+      "max_total_tokens": 150
+    },
+    "expected": {
+      "dispatches": 5,
+      "input_tokens": 50,
+      "output_tokens": 100,
+      "cost_usd": "0.000150",
+      "uncertain_usd": "0.000000",
+      "status": "completed",
+      "reason": null,
+      "complete": true
+    }
+  },
+  {
+    "case": "parallel-contention",
+    "input": "2 + 2",
+    "members": 2,
+    "rounds": 1,
+    "parallel": true,
+    "mode": "ok",
+    "budget": {
+      "max_provider_attempts": 1,
+      "max_concurrent_calls": 2,
+      "exhaustion": "best_available"
+    },
+    "expected": {
+      "dispatches": 1,
+      "input_tokens": 10,
+      "output_tokens": 20,
+      "cost_usd": "0.000030",
+      "uncertain_usd": "0.000000",
+      "status": "budget_exhausted",
+      "reason": "provider_attempts",
+      "complete": true
+    }
+  },
+  {
+    "case": "cost-during-deliberation",
+    "input": "2 + 2",
+    "members": 2,
+    "rounds": 1,
+    "parallel": false,
+    "mode": "ok",
+    "budget": {
+      "max_cost_usd": "0.000030"
+    },
+    "expected": {
+      "dispatches": 1,
+      "input_tokens": 10,
+      "output_tokens": 20,
+      "cost_usd": "0.000030",
+      "uncertain_usd": "0.000000",
+      "status": "budget_exhausted",
+      "reason": "cost_usd",
+      "complete": true
+    }
+  },
+  {
+    "case": "deadline-retry",
+    "input": "2 + 2",
+    "members": 1,
+    "rounds": 1,
+    "parallel": false,
+    "mode": "retry",
+    "budget": {
+      "deadline_ms": 2000
+    },
+    "expected": {
+      "dispatches": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": "0.000000",
+      "uncertain_usd": "0.000030",
+      "status": "budget_exhausted",
+      "reason": "deadline",
+      "complete": false
+    }
+  },
+  {
+    "case": "unknown-pricing",
+    "input": "2 + 2",
+    "members": 1,
+    "rounds": 1,
+    "parallel": false,
+    "mode": "unpriced",
+    "budget": {
+      "max_cost_usd": "1"
+    },
+    "expected": {
+      "dispatches": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": "0.000000",
+      "uncertain_usd": "0.000000",
+      "status": "budget_exhausted",
+      "reason": "unknown_price",
+      "complete": true
+    }
+  },
+  {
+    "case": "uncertain-failure",
+    "input": "2 + 2",
+    "members": 1,
+    "rounds": 1,
+    "parallel": false,
+    "mode": "fail",
+    "budget": {
+      "max_cost_usd": "0.1"
+    },
+    "expected": {
+      "dispatches": 1,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": "0.000000",
+      "uncertain_usd": "0.000030",
+      "status": "failed",
+      "reason": null,
+      "complete": false
+    }
+  },
+  {
+    "case": "insufficient-synthesis",
+    "input": "2 + 2",
+    "members": 1,
+    "rounds": 1,
+    "parallel": false,
+    "mode": "ok",
+    "budget": {
+      "max_provider_attempts": 1
+    },
+    "expected": {
+      "dispatches": 1,
+      "input_tokens": 10,
+      "output_tokens": 20,
+      "cost_usd": "0.000030",
+      "uncertain_usd": "0.000000",
+      "status": "budget_exhausted",
+      "reason": "provider_attempts",
+      "complete": true
+    }
+  },
+  {
+    "case": "context-overflow",
+    "input": "2 + 2",
+    "members": 1,
+    "rounds": 1,
+    "parallel": false,
+    "mode": "ok",
+    "budget": {
+      "context_window": 29
+    },
+    "expected": {
+      "dispatches": 0,
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "cost_usd": "0.000000",
+      "uncertain_usd": "0.000000",
+      "status": "budget_exhausted",
+      "reason": "context",
+      "complete": true
+    }
+  },
+  {
+    "case": "bounded-fallback",
+    "input": "2 + 2",
+    "members": 1,
+    "rounds": 1,
+    "parallel": false,
+    "mode": "fallback",
+    "budget": {
+      "max_provider_attempts": 3,
+      "max_cost_usd": "0.000090"
+    },
+    "expected": {
+      "dispatches": 3,
+      "input_tokens": 20,
+      "output_tokens": 40,
+      "cost_usd": "0.000060",
+      "uncertain_usd": "0.000030",
+      "status": "completed",
+      "reason": null,
+      "complete": false
+    }
+  }
+]
