@@ -93,3 +93,13 @@ Install socksio when HTTPX uses a SOCKS proxy. Run
 `python -m coverage report`, `ruff check council tests` and `python -m build`.
 Web smoke tests need the web extra. CI installs it. SDK tests use mock
 providers and do not require paid credentials.
+
+## Consensus extension
+
+During deliberation, consensus.started and consensus.invalid carry round
+numbers. consensus.assessed, optional consensus.disagreement_detected and
+consensus.stopping_decision carry the same immutable, content-free summary.
+The terminal record also retains those summaries across event eviction.
+Judge calls and retries use ordinary model events. Cancellation may leave
+a started assessment without a decision. The run terminal event is still
+unique. See [policy and schema](consensus.md).

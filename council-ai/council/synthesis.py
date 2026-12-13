@@ -6,6 +6,7 @@ import abc
 from collections import Counter
 from dataclasses import dataclass
 
+from .agreement import Assessment, Decision
 from .consensus import check_consensus
 from .counselor import Counselor
 from .models import TurnRecord
@@ -15,7 +16,7 @@ SYNTHESIS_PROMPT = (
     "The council has finished deliberating. "
     "Synthesize the discussion into a single, clear, final response for the user. "
     "Incorporate the strongest points from all counselors. "
-    "Resolve any disagreements by choosing the best-supported position. "
+    "Preserve significant unresolved disagreements and minority views. Agreement is not proof. "
     "Do NOT mention the council, the deliberation process, or individual counselors — "
     "respond as if you are giving the user a direct answer."
 )
@@ -48,9 +49,7 @@ class SingleSynthesizer(SynthesisEngine):
         turns: list[TurnRecord],
     ) -> tuple[str, list[TurnRecord]]:
         synthesizer = counselors[self.synthesizer_index % len(counselors)]
-        synthesis_messages = list(discussion) + [
-            Message(role="user", content=SYNTHESIS_PROMPT)
-        ]
+        synthesis_messages = list(discussion) + [Message(role="user", content=SYNTHESIS_PROMPT)]
         final = await synthesizer.respond(synthesis_messages)
         return final, []
 
@@ -72,7 +71,9 @@ class VotingSynthesizer(SynthesisEngine):
 
         last_round = max(t.round for t in turns)
         candidates = [t for t in turns if t.round == last_round]
-        if len(candidates) <= 1:
+        if len(candidates) <= 1 or len({t.counselor_name.casefold() for t in candidates}) != len(
+            candidates
+        ):
             synth = SingleSynthesizer(self.synthesizer_index)
             return await synth.synthesize(counselors, discussion, turns)
 
@@ -96,7 +97,7 @@ class VotingSynthesizer(SynthesisEngine):
                 )
             )
             for c in candidates:
-                if c.counselor_name.lower() in response.lower():
+                if c.counselor_name.casefold() == response.strip().casefold():
                     votes.append(c.counselor_name)
                     break
 
@@ -113,51 +114,32 @@ class VotingSynthesizer(SynthesisEngine):
 
 @dataclass
 class ConsensusChecker(SynthesisEngine):
-    """Check for consensus; if none, run an extra round then synthesize."""
+    """Reuse the final round assessment without another judge or bonus round."""
 
     synthesizer_index: int = 0
+    assessment: Assessment | None = None
 
     async def synthesize(
-        self,
-        counselors: list[Counselor],
-        discussion: list[Message],
-        turns: list[TurnRecord],
+        self, counselors: list[Counselor], discussion: list[Message], turns: list[TurnRecord]
     ) -> tuple[str, list[TurnRecord]]:
-        judge = counselors[self.synthesizer_index % len(counselors)]
-        check_round = (max(t.round for t in turns) if turns else 0) + 1
-        agreed, _verdict, consensus_turn = await check_consensus(
-            judge, discussion, check_round
+        extra: list[TurnRecord] = []
+        if self.assessment is None:
+            judge = counselors[self.synthesizer_index % len(counselors)]
+            agreed, _, turn = await check_consensus(
+                judge, discussion, max((t.round for t in turns), default=1)
+            )
+            extra.append(turn)
+        else:
+            agreed = self.assessment.decision == Decision.AGREEMENT
+        if agreed and turns:
+            last = max(t.round for t in turns)
+            return "\n\n".join(
+                f"[{t.counselor_name}]: {t.content}" for t in turns if t.round == last
+            ), extra
+        answer, _ = await SingleSynthesizer(self.synthesizer_index).synthesize(
+            counselors, discussion, turns
         )
-        extra_turns: list[TurnRecord] = [consensus_turn]
-
-        if agreed:
-            last_round = max(t.round for t in turns) if turns else 0
-            last_responses = [t for t in turns if t.round == last_round]
-            if last_responses:
-                combined = "\n\n".join(
-                    f"[{t.counselor_name}]: {t.content}" for t in last_responses
-                )
-                return combined, extra_turns
-
-        extra_discussion = list(discussion)
-        bonus_round = (max(t.round for t in turns) if turns else 0) + 1
-        for counselor in counselors:
-            response = await counselor.respond(extra_discussion)
-            extra_turns.append(
-                TurnRecord(
-                    counselor_name=counselor.name,
-                    model=counselor.provider.model_name,
-                    round=bonus_round,
-                    content=response,
-                )
-            )
-            extra_discussion.append(
-                Message(role="assistant", content=f"[{counselor.name}]: {response}")
-            )
-
-        synth = SingleSynthesizer(self.synthesizer_index)
-        final, synth_extra = await synth.synthesize(counselors, extra_discussion, turns)
-        return final, extra_turns + synth_extra
+        return answer, extra
 
 
 @dataclass
@@ -177,7 +159,9 @@ class RankedSynthesizer(SynthesisEngine):
 
         last_round = max(t.round for t in turns)
         candidates = [t for t in turns if t.round == last_round]
-        if len(candidates) <= 1:
+        if len(candidates) <= 1 or len({t.counselor_name.casefold() for t in candidates}) != len(
+            candidates
+        ):
             synth = SingleSynthesizer(self.synthesizer_index)
             return await synth.synthesize(counselors, discussion, turns)
 
@@ -202,9 +186,11 @@ class RankedSynthesizer(SynthesisEngine):
                 )
             )
             ranked = [s.strip() for s in response.split(",")]
+            if len(ranked) != n or sorted(ranked) != sorted(names) or len(set(names)) != n:
+                continue
             for i, name in enumerate(ranked):
                 for c in candidates:
-                    if c.counselor_name.lower() in name.lower():
+                    if c.counselor_name == name:
                         scores[c.counselor_name] += n - i
                         break
 
@@ -224,7 +210,9 @@ def build_synthesis_engine(
     synthesizer_index: int = 0,
 ) -> SynthesisEngine:
     """Factory for synthesis engines from config string."""
-    mapping: dict[str, type[SynthesisEngine]] = {
+    mapping: dict[
+        str, type[SingleSynthesizer | VotingSynthesizer | ConsensusChecker | RankedSynthesizer]
+    ] = {
         "single": SingleSynthesizer,
         "last-round": SingleSynthesizer,
         "designated": SingleSynthesizer,
