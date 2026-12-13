@@ -13,6 +13,7 @@ from council.execution import Record, State
 from council.memory import StaleHistory
 from council.middleware.cache_mw import CacheMiddleware
 from council.middleware.logging_mw import LoggingMiddleware
+from council.providers.contracts import Category, NoUsableProposals, ProviderError
 from council.synthesis import build_synthesis_engine
 
 
@@ -208,10 +209,12 @@ async def test_redaction_and_failures(make_counselor, caplog):
     check_record(result.execution, State.PARTIALLY_COMPLETED)
     assert secret not in result.execution.model_dump_json() + caplog.text
     run = Orchestrator([bad, bad], rounds=1, memory=ConversationMemory()).prepare("q")
-    with pytest.raises(RuntimeError, match=secret):
+    with pytest.raises(NoUsableProposals) as error:
         await run.collect()
+    assert secret not in str(error.value) + run.record.model_dump_json()
+    assert not any(attempt.phase == "synthesis" for attempt in run.record.attempts)
     check_record(run.record, State.FAILED)
-    assert [o.status for o in run.record.outcomes] == ["failed"] * 3
+    assert [o.status for o in run.record.outcomes] == ["failed"] * 2
     assert run.memory.revision == 0
 
 
@@ -224,8 +227,9 @@ async def test_malformed_synthesis(make_counselor):
 
     c.provider.complete = complete
     run = Orchestrator([c], rounds=1, memory=ConversationMemory()).prepare("q")
-    with pytest.raises(ValueError, match="Invalid provider"):
+    with pytest.raises(ProviderError) as error:
         await run.collect()
+    assert error.value.failure.category == Category.INVALID_RESPONSE
     check_record(run.record, State.FAILED)
     assert run.memory.revision == 0
 

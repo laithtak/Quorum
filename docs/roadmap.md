@@ -1,6 +1,6 @@
 # Quorum 2.0 delivery plan
 
-01 merged in [PR #2](https://github.com/laithtak/Quorum/pull/2). 02 merged in [PR #3](https://github.com/laithtak/Quorum/pull/3). Item 03 is under review. See the
+01 merged in [PR #2](https://github.com/laithtak/Quorum/pull/2). 02 merged in [PR #3](https://github.com/laithtak/Quorum/pull/3). 03 merged in [PR #4](https://github.com/laithtak/Quorum/pull/4). Item 04 is under review. See the
 [audit](audits/repository-audit.md), [current design](architecture/current-state.md),
 [RFC](architecture/target-state.md), [run ownership](adr/001-run-ownership.md)
 and [agreement decision](adr/002-agreement.md).
@@ -18,8 +18,19 @@ Python 3.12 coverage reached 99% in execution.py and 98% in orchestrator.py.
 reports, candidate provenance and explicit stopping. On Python 3.12 the
 suite grew from 89 to 145 passing tests and statement coverage from 83%
 to 86%. Seven synthetic regression cases are inputs for item 06, with no
-accuracy claim. Prioritize a separate P0 web change before provider resilience
-(04).
+accuracy claim.
+
+## Item 04 evidence
+
+[Provider resilience](architecture/provider-resilience.md) adds typed attempt
+records, bounded recovery, opt-in fallback, circuit state and usage reconciliation.
+Python 3.12 local tests grew from 145 to 192, with SDK statement coverage
+from 86% to 91%. A separate integration tree including [PR #5](https://github.com/laithtak/Quorum/pull/5)
+passed 202 tests. The [ten synthetic cases](../benchmarks/fixtures/provider-reliability-v1.json)
+are regression inputs, not production availability measurements.
+
+Next, item 05 must make atomic reservations across parallel calls and charge
+retries and fallback against the same run deadline and budget.
 
 ## P0 deployment gate · pulled forward from 16
 

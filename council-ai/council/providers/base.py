@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import abc
+import math
 from dataclasses import dataclass, field
+from uuid import UUID, uuid4
 
-from ..usage import TokenUsage
+import httpx
+
+from ..usage import TokenUsage, usage_from_openai_response
+from .circuit import Circuit
+from .contracts import BreakerPolicy, InvalidResponse, Rates
 
 
 @dataclass
@@ -23,11 +29,24 @@ class ProviderConfig:
 
     provider: str  # "openai" | "anthropic" | "google" | "ollama" | "openrouter"
     model: str
-    api_key: str | None = None
-    base_url: str | None = None  # for Ollama or custom endpoints
+    api_key: str | None = field(default=None, repr=False)
+    base_url: str | None = field(default=None, repr=False)  # for Ollama or custom endpoints
     temperature: float = 0.7
     max_tokens: int = 1024
-    extra: dict = field(default_factory=dict)
+    extra: dict = field(default_factory=dict, repr=False)
+    connect_timeout: float = 10.0
+    request_timeout: float = 120.0
+    rates: Rates | None = None
+    breaker: BreakerPolicy | None = None
+
+    def __post_init__(self) -> None:
+        if not all(
+            math.isfinite(n) and n > 0 for n in (self.connect_timeout, self.request_timeout)
+        ):
+            raise ValueError("Timeouts must be positive and finite")
+
+    def timeout(self) -> httpx.Timeout:
+        return httpx.Timeout(self.request_timeout, connect=self.connect_timeout)
 
 
 @dataclass
@@ -37,6 +56,25 @@ class CompletionResult:
     text: str
     usage: TokenUsage | None = None
     cached: bool = False
+    fallback: bool = False
+    origin: UUID | None = None
+
+
+def openai_result(model: str, response) -> CompletionResult:
+    usage = usage_from_openai_response(model, getattr(response, "usage", None))
+    choices = getattr(response, "choices", None)
+    if not choices:
+        raise InvalidResponse(usage)
+    choice = choices[0]
+    message = getattr(choice, "message", None)
+    if getattr(choice, "finish_reason", None) == "content_filter" or isinstance(
+        getattr(message, "refusal", None), str
+    ):
+        raise InvalidResponse(usage, refused=True)
+    text = getattr(message, "content", None)
+    if not isinstance(text, str):
+        raise InvalidResponse(usage)
+    return CompletionResult(text, usage)
 
 
 class BaseProvider(abc.ABC):
@@ -44,6 +82,8 @@ class BaseProvider(abc.ABC):
 
     def __init__(self, config: ProviderConfig) -> None:
         self.config = config
+        self.scope = uuid4().hex
+        self.circuit = Circuit(config.breaker) if config.breaker else None
 
     @abc.abstractmethod
     async def complete(self, messages: list[Message]) -> CompletionResult:

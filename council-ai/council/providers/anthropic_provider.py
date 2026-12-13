@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, Timeout
 
-from ..usage import TokenUsage, calculate_cost
+from ..usage import TokenUsage
 from .base import BaseProvider, CompletionResult, Message, ProviderConfig
+from .contracts import InvalidResponse
 
 
 class AnthropicProvider(BaseProvider):
@@ -13,7 +14,10 @@ class AnthropicProvider(BaseProvider):
 
     def __init__(self, config: ProviderConfig) -> None:
         super().__init__(config)
-        kwargs: dict = {}
+        kwargs: dict = {
+            "max_retries": 0,
+            "timeout": Timeout(config.request_timeout, connect=config.connect_timeout),
+        }
         if config.api_key:
             kwargs["api_key"] = config.api_key
         if config.base_url:
@@ -49,7 +53,7 @@ class AnthropicProvider(BaseProvider):
             kwargs["system"] = system_text.strip()
 
         resp = await self._client.messages.create(**kwargs)
-        text = resp.content[0].text
+
         usage = None
         if resp.usage:
             prompt = resp.usage.input_tokens
@@ -58,7 +62,13 @@ class AnthropicProvider(BaseProvider):
                 prompt_tokens=prompt,
                 completion_tokens=completion,
                 total_tokens=prompt + completion,
-                estimated_cost_usd=calculate_cost(self.config.model, prompt, completion),
                 model=self.config.model,
             )
+        if getattr(resp, "stop_reason", None) == "refusal":
+            raise InvalidResponse(usage, refused=True)
+        if not resp.content:
+            raise InvalidResponse(usage)
+        text = getattr(resp.content[0], "text", None)
+        if not isinstance(text, str):
+            raise InvalidResponse(usage)
         return CompletionResult(text=text, usage=usage)

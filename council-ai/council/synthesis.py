@@ -11,6 +11,7 @@ from .consensus import check_consensus
 from .counselor import Counselor
 from .models import TurnRecord
 from .providers.base import Message
+from .providers.contracts import ProviderError
 
 SYNTHESIS_PROMPT = (
     "The council has finished deliberating. "
@@ -85,9 +86,12 @@ class VotingSynthesizer(SynthesisEngine):
         votes: list[str] = []
         extra_turns: list[TurnRecord] = []
         for counselor in counselors:
-            response = await counselor.respond(
-                list(discussion) + [Message(role="user", content=vote_prompt)]
-            )
+            try:
+                response = await counselor.respond(
+                    list(discussion) + [Message(role="user", content=vote_prompt)]
+                )
+            except ProviderError:
+                continue
             extra_turns.append(
                 TurnRecord(
                     counselor_name=counselor.name,
@@ -174,9 +178,12 @@ class RankedSynthesizer(SynthesisEngine):
         extra_turns: list[TurnRecord] = []
         n = len(candidates)
         for counselor in counselors:
-            response = await counselor.respond(
-                list(discussion) + [Message(role="user", content=rank_prompt)]
-            )
+            try:
+                response = await counselor.respond(
+                    list(discussion) + [Message(role="user", content=rank_prompt)]
+                )
+            except ProviderError:
+                continue
             extra_turns.append(
                 TurnRecord(
                     counselor_name=counselor.name,

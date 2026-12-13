@@ -73,3 +73,10 @@ memory accepts the first successful commit and rejects stale writers.
 Item 03 integrates [structured assessment](consensus.md) into the round
 loop and final synthesis. A completed run can have unresolved disagreement.
 Verification, calibrated confidence and evidence remain independent future work.
+
+## Provider boundary in item 04
+
+[Dispatch](provider-resilience.md) wraps one logical model call with bounded
+transport recovery and per-attempt reconciliation. Item 05 should admit or
+reject spending immediately before each transport, including fallback. The
+callback must also respect the remaining run deadline before sleeping.

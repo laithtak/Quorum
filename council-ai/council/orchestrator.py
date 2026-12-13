@@ -17,6 +17,7 @@ from .memory import ConversationMemory
 from .middleware import MiddlewareStack
 from .models import TurnRecord
 from .providers.base import Message
+from .providers.contracts import Category, NoUsableProposals, ProviderError
 from .synthesis import (
     SYNTHESIS_PROMPT,
     ConsensusChecker,
@@ -137,6 +138,7 @@ class Proposal:
     member: Counselor
     text: str
     failed: bool = False
+    refused: bool = False
 
 
 class Run:
@@ -173,6 +175,11 @@ class Run:
         self._journal = Journal(
             self.settings, request_id, self.memory.session_id if self.memory else None
         )
+        if (
+            self.settings.consensus_policy
+            or isinstance(self.engine, (VotingSynthesizer, RankedSynthesizer))
+        ) and len({id(c) for c in owner.counselors}) != len(owner.counselors):
+            raise ValueError("Duplicate counselor instance in voting roster")
         self.counselors = [c.scoped(self._journal, i) for i, c in enumerate(owner.counselors)]
         self.result = DeliberationResult(query=query)
 
@@ -210,25 +217,24 @@ class Run:
         usage_list: list[CounselorUsage] = []
         total_cost = 0.0
         for counselor in self.counselors:
-            u = counselor.get_usage()
-            if u and (u.total_tokens > 0 or u.estimated_cost_usd > 0):
-                usage_list.append(
-                    CounselorUsage(
-                        counselor_name=counselor.name,
-                        model=counselor.provider.model_name,
-                        usage=u,
+            for model, usage in counselor.usage_by_model.items():
+                if usage.total_tokens or usage.estimated_cost_usd:
+                    usage_list.append(
+                        CounselorUsage(counselor_name=counselor.name, model=model, usage=usage)
                     )
-                )
-                total_cost += u.estimated_cost_usd
+                    total_cost += usage.estimated_cost_usd
         return usage_list, total_cost
 
     async def _propose(self, member: Counselor, discussion: list[Message]) -> Proposal:
         try:
             return Proposal(member, await member.respond(discussion))
-        except Exception:  # noqa: BLE001 - preserve SDK-specific proposal failure handling
-            # Display only. Never append failure text to a model prompt.
+        except ProviderError as exc:
+            # Kept only for existing TurnRecord displays. Never feed it to a model.
             return Proposal(
-                member, f"[{member.name} was unable to respond this round.]", failed=True
+                member,
+                f"[{member.name} was unable to respond this round.]",
+                failed=True,
+                refused=exc.failure.category == Category.REFUSAL,
             )
 
     async def _round(self, discussion: list[Message]) -> list[Proposal]:
@@ -283,11 +289,12 @@ class Run:
                 parents = tuple(c.id for c in previous if c.outcome == "success")
                 for slot, proposal in enumerate(proposals):
                     c = proposal.member
+                    actual = c.fallback if c.last_fallback and c.fallback else c.provider
                     candidate = Candidate(
                         id=f"r{number}c{slot}",
                         counselor_id=slot,
-                        model=c.provider.model_name,
-                        provider=c.provider.provider_name,
+                        model=actual.model_name,
+                        provider=actual.provider_name,
                         round=number,
                         content="" if proposal.failed else proposal.text,
                         outcome="failed"
@@ -297,7 +304,7 @@ class Run:
                     )
                     result.candidates.append(candidate)
                     current.append(candidate)
-                    turn = TurnRecord(c.name, c.provider.model_name, number, proposal.text)
+                    turn = TurnRecord(c.name, actual.model_name, number, proposal.text)
                     result.turns.append(turn)
                     if candidate.outcome == "success":
                         valid_turns.append(turn)
@@ -333,6 +340,17 @@ class Run:
                     result.turns.append(verdict)
                     yield verdict
                 journal.emit("deliberation.round.completed", stage)
+                insufficient = (
+                    cfg.until_consensus and result.stopping_decision == Decision.INSUFFICIENT
+                )
+                if not valid_turns or insufficient:
+                    if valid_turns or all(p.refused for p in proposals):
+                        result.usage, result.total_cost_usd = self._aggregate_usage()
+                        journal.transition(State.ABSTAINED)
+                        result.execution = journal.record
+                        yield result.final_response
+                        return
+                    raise NoUsableProposals("No usable proposals in round")
                 if result.stopping_decision not in (None, Decision.CONTINUE):
                     break
             journal.transition(State.SYNTHESIZING)
@@ -367,16 +385,25 @@ class Run:
             result.usage, result.total_cost_usd = self._aggregate_usage()
             if self.middleware:
                 await self.middleware.after_deliberation(result.query, result)
-            if self.memory and journal.revision is not None:
+            if (
+                self.memory
+                and journal.revision is not None
+                and result.stopping_decision not in (Decision.INDETERMINATE, Decision.INSUFFICIENT)
+            ):
                 self.memory.commit(journal.revision, result.query, final)
-            partial = any(o.status == "failed" for o in journal.outcomes)
+            partial = any(
+                o.status == "failed" for o in journal.outcomes
+            ) or result.stopping_decision not in (None, Decision.AGREEMENT)
             journal.transition(State.PARTIALLY_COMPLETED if partial else State.COMPLETED)
         except (asyncio.CancelledError, GeneratorExit):
-            journal.transition(State.CANCELLED)
+            if journal.record is None:
+                journal.transition(State.CANCELLED)
             raise
         except BaseException:
-            journal.transition(State.FAILED)
+            if journal.record is None:
+                journal.transition(State.FAILED)
             raise
         finally:
+            result.usage, result.total_cost_usd = self._aggregate_usage()
             result.execution = journal.record
         yield final

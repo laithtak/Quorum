@@ -28,14 +28,13 @@ can contain private data. Use a UUID for optional request_id correlation.
 |---|---|
 | PENDING | EXECUTING, FAILED, CANCELLED |
 | EXECUTING | DELIBERATING, FAILED, CANCELLED |
-| DELIBERATING | DELIBERATING, SYNTHESIZING, FAILED, CANCELLED |
+| DELIBERATING | DELIBERATING, SYNTHESIZING, ABSTAINED, FAILED, CANCELLED |
 | SYNTHESIZING | COMPLETED, PARTIALLY_COMPLETED, FAILED, CANCELLED |
 | Any terminal | None |
 
-ROUTING, VERIFYING, ABSTAINED and BUDGET_EXHAUSTED are reserved and
-unreachable. One failed proposal can still yield a partial answer. Item 04
-must address placeholder text in discussion and reconciliation across retries.
-Judge and synthesis exceptions propagate. A failed run has no session commit.
+ROUTING, VERIFYING and BUDGET_EXHAUSTED are reserved and
+unreachable. One failed proposal can still yield a partial answer. Failed proposals stay outside model prompts.
+Judge errors produce an assessment. Synthesis failures propagate. A failed run has no session commit.
 
 ## Ordering and payloads
 
@@ -55,10 +54,9 @@ calls until item 05 introduces budgets.
 | model.started | Zero-based roster slot and call ID equal to the start sequence |
 | model.completed / failed / cancelled | Same slot and call with outcome and optional usage |
 | synthesis.started / completed | Engine invocation and successful return |
-| run.completed / failed / cancelled | Sole terminal event, with partial success distinguished by state |
+| run.completed / failed / cancelled / abstained | Sole terminal event, with partial success distinguished by state |
 
-The slash shorthand repeats the prefix. Only rounds and model events carry
-payloads. Events omit message text, provider configuration, names and raw
+The slash shorthand repeats the prefix. Round, model, assessment and provider events carry payloads. Events omit message text, provider configuration, names and raw
 exceptions. Calls include judging and synthesis. Reported zero is distinct
 from unknown usage. Cache hits have status cached and add no spend. Legacy
 totals are estimates for reported usage only. Middleware retries count as
@@ -69,7 +67,7 @@ one logical call. Monotonic starts are local to the process.
 Each run snapshots settings at preparation and memory at first consumption.
 Session memory uses optimistic concurrency on one event loop. The first
 successful revision check commits synchronously after middleware and before
-the final string. Partial answers also commit. Changing or clearing history
+the final string. Partial answers can commit except for insufficient or indeterminate stopping decisions. Changing or clearing history
 invalidates older snapshots. A stale write raises StaleHistory, maps to HTTP
 409 or a socket error and close, and requires a fresh request. Provider
 work and middleware effects cannot be rolled back. Memory and cache scopes
@@ -103,3 +101,18 @@ The terminal record also retains those summaries across event eviction.
 Judge calls and retries use ordinary model events. Cancellation may leave
 a started assessment without a decision. The run terminal event is still
 unique. See [policy and schema](consensus.md).
+
+## Attempt records
+
+See [provider resilience](provider-resilience.md). provider.attempt.started
+is followed by a completed, failed, timed_out, rejected or cancelled outcome
+and usage.reconciled. Retry scheduling, fallback starts and circuit changes
+use provider.retry.scheduled, provider.fallback.started and
+provider.circuit.opened, half_open or closed. Link by run_id, call and
+attempt_id. Attempt numbers reset for each call. Completion order may differ
+from admission order. Cache hits have no new attempt.
+
+REST responses add execution_status, stopping_decision and cost_complete.
+The socket adds degraded status and incomplete cost indicators as needed.
+An exhausted provider failure returns a generic HTTP 502 or socket error.
+CLI and SDK clients should inspect the terminal state before using the answer.

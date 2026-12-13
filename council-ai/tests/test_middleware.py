@@ -23,12 +23,19 @@ class FlakyMiddleware(Middleware):
         async def wrapped():
             self.before_count += 1
             return await complete_fn()
+
         return wrapped
 
 
 @pytest.mark.asyncio
 async def test_retry_on_failure():
-    provider = MockProvider(fail=True)
+    provider = MockProvider()
+
+    async def transient(messages):
+        provider.call_count += 1
+        raise ConnectionError("transient")
+
+    provider.complete = transient
     counselor = Counselor(name="Retry", provider=provider)
     stack = MiddlewareStack([RetryMiddleware(max_retries=2, backoff=0.01)])
     counselor.middleware = stack

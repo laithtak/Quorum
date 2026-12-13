@@ -1,0 +1,12 @@
+[
+  {"case":"transient","status":"completed","attempts":["failed","success","success"],"tokens":[null,3,3]},
+  {"case":"rate_limit","status":"completed","attempts":["failed","success","success"],"tokens":[null,3,3]},
+  {"case":"auth","status":"failed","attempts":["failed"],"tokens":[null]},
+  {"case":"partial","status":"partially_completed","attempts":["success","failed","success"],"tokens":[3,null,3]},
+  {"case":"judge","status":"partially_completed","attempts":["success","success","failed","success"],"tokens":[3,3,null,3]},
+  {"case":"synthesis","status":"failed","attempts":["success","failed"],"tokens":[3,null]},
+  {"case":"unknown","status":"completed","attempts":["success","success"],"tokens":[null,3]},
+  {"case":"billed_retry","status":"completed","attempts":["failed","success","success"],"tokens":[3,3,3]},
+  {"case":"failed_fallback","status":"failed","attempts":["failed","failed"],"tokens":[null,null]},
+  {"case":"cancel_recovery","status":"cancelled","attempts":["failed"],"tokens":[null]}
+]

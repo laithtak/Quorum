@@ -6,6 +6,7 @@ import hashlib
 import json
 from contextvars import ContextVar
 from pathlib import Path
+from uuid import UUID
 
 from ..providers.base import CompletionResult, Message
 from . import CompleteFn, Middleware
@@ -39,15 +40,18 @@ class CacheMiddleware(Middleware):
         path = self.cache_dir / f"{key}.json"
         if not path.exists():
             return None
-        data = json.loads(path.read_text())
-        return CompletionResult(text=data["text"])
+        try:
+            data = json.loads(path.read_text())
+            return CompletionResult(text=data["text"], origin=UUID(data["origin"]))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
 
     def _set(self, key: str, result: CompletionResult) -> None:
         if self.backend == "memory":
             self._memory[key] = result
             return
         path = self.cache_dir / f"{key}.json"
-        path.write_text(json.dumps({"text": result.text}))
+        path.write_text(json.dumps({"text": result.text, "origin": str(result.origin)}))
 
     def wrap(
         self,
@@ -62,10 +66,11 @@ class CacheMiddleware(Middleware):
 
         async def wrapped() -> CompletionResult:
             cached = self._get(key)
-            if cached is not None:
-                return CompletionResult(text=cached.text, cached=True)
+            if cached is not None and isinstance(cached.text, str) and cached.text.strip():
+                return CompletionResult(text=cached.text, cached=True, origin=cached.origin)
             result = await complete_fn()
-            self._set(key, result)
+            if not result.fallback and result.text.strip():
+                self._set(key, result)
             return result
 
         return wrapped
