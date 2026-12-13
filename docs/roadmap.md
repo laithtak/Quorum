@@ -1,0 +1,62 @@
+# Quorum 2.0 delivery plan
+
+01 is submitted for review. All subsequent items are proposed. See the
+[audit](audits/repository-audit.md), [current design](architecture/current-state.md),
+[RFC](architecture/target-state.md), [run ownership](adr/001-run-ownership.md)
+and [agreement decision](adr/002-agreement.md).
+
+## Dependencies
+
+```mermaid
+flowchart TD
+  A[01 Audit] --> B[02 Run contracts]
+  B --> C[03 Consensus]
+  B --> D[04 Failures and usage]
+  D --> E[05 Limits]
+  E --> F[06 Bench]
+  C --> F
+  F --> G[07 Protocols and 08 routing]
+  F --> H[09 Evidence]
+  G --> I[10 Stopping]
+  H --> I
+  E --> J[11 Storage and 12 recovery]
+  J --> K[13 Streaming and 14 telemetry]
+  K --> L[15 API and 16 governance]
+  I --> M[17 Policy example]
+  L --> M
+  M --> N[18 Dashboard]
+  N --> O[19 Packaging and 20 release gates]
+```
+
+Numbers identify planned changes, not GitHub PR numbers. Each row needs
+tests and migration notes before merge. Keep deployment private. Before
+exposing any existing routes, bring forward the endpoint and access
+restrictions from 16. Before tagging anything, resolve the name in 19.
+
+| Stage | Item | Acceptance evidence |
+|---|---|---|
+| Foundation | 01 Audit | Baseline, decisions and linked delivery plan reviewed |
+| | 02 Run contracts | Fake execution rejects illegal transitions and duplicate termination, concurrent runs isolate IDs and counters |
+| | 03 Consensus | Schema rejects ambiguous replies and retains dissent |
+| | 04 Providers | Inject timeouts and rate limits, exclude failed turns and reconcile per-call usage |
+| | 05 Limits | Race reservations for the last available call, reject overflow and cancel at deadline |
+| | 06 Bench | Replay synthetic cases against single, vote and fixed-round baselines with raw predictions and version manifest |
+| Intelligence | 07 Protocols | Compare independent proposals, blind review, self-consistency, critique, debate and synthesis under equal limits |
+| | 08 Routing | Explain deterministic eligibility, price, latency, quality and fallback choices |
+| | 09 Evidence | Trace claims to excerpts and reject unsupported citations |
+| | 10 Stopping | Measure abstention, false consensus and calibration on held-out cases |
+| Infrastructure | 11 Persistence | Test PostgreSQL upgrades, tenant scoping and idempotent writes |
+| | 12 Recovery | Demonstrate restart and deduplication before adding Redis or workers |
+| | 13 Streaming | Test first provider delta, reconnect gaps, disconnect and final result parity |
+| | 14 Observe | Correlate traces and bounded metrics without sensitive payloads |
+| | 15 API | Contract test versioned runs, status, results, cancellation and compatibility |
+| Enterprise | 16 Governance | Deny unauthorized access across tenants, enforce quotas, redact configuration and constrain egress |
+| | 17 Policy review | Synthetic document produces cited findings and escalates unresolved claims |
+| | 18 Dashboard | Exercise live timeline, evidence, failure and cost views against the API |
+| Release | 19 Distribution | Verify distinct name, clean install, legacy imports, containers and keyless demo |
+| | 20 Validation | Publish reproducible comparisons and negative findings subject to budget approval |
+
+Release requires at least 500 approved evaluation samples, 85% meaningful
+core coverage, passing SDK/API/UI pipelines and a documented 100-session
+workload with latency, errors and resource use. Require recovery, cancellation,
+tenant isolation, telemetry and migration checks. No release gate is certified here.
