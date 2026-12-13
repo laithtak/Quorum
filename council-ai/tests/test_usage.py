@@ -1,6 +1,6 @@
 """Tests for token usage and cost estimation."""
 
-from council.usage import TokenUsage, calculate_cost, COST_TABLE
+from council.usage import COST_TABLE, TokenUsage, calculate_cost
 
 
 def test_calculate_cost_gpt4o():

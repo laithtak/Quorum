@@ -4,14 +4,13 @@ import logging
 
 import pytest
 
-from council.middleware import MiddlewareStack
+from council.counselor import Counselor
+from council.middleware import Middleware, MiddlewareStack
 from council.middleware.cache_mw import CacheMiddleware
 from council.middleware.logging_mw import LoggingMiddleware
 from council.middleware.retry_mw import RetryMiddleware
 from council.providers.base import Message
 from tests.conftest import MockProvider
-from council.counselor import Counselor
-from council.middleware import Middleware
 
 
 class FlakyMiddleware(Middleware):

@@ -2,8 +2,8 @@
 
 import pytest
 
-from council.packs import list_packs, load_pack, PACK_REGISTRY
 from council.config import build_from_dict, build_quick
+from council.packs import PACK_REGISTRY, list_packs, load_pack
 
 
 def test_list_packs_returns_five():

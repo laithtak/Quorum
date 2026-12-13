@@ -2,8 +2,8 @@
 
 import pytest
 
-from council.orchestrator import Orchestrator
 from council.models import TurnRecord
+from council.orchestrator import Orchestrator
 
 
 @pytest.mark.asyncio
