@@ -11,6 +11,7 @@ from typing import Literal
 from uuid import uuid4
 
 from ..execution import Journal, Kind, ModelCall, State, utcnow
+from ..resources import Exhausted, Reservation
 from ..usage import TokenUsage
 from .base import BaseProvider, CompletionResult, Message
 from .circuit import CircuitState
@@ -112,6 +113,7 @@ class Dispatch:
         *,
         judge: bool = False,
     ):
+        self.ledger = journal.ledger if journal else None
         self.journal = journal
         self.run_id = journal.run_id if journal else uuid4()
         self.call = call or ModelCall(slot=0, call=1)
@@ -166,12 +168,36 @@ class Dispatch:
                 delay = policy.delay(number, failure.retry_after, random.random())
                 if delay is None:
                     raise
+                if self.ledger:
+                    self.ledger.check_retry(ref, delay)
                 self.emit("provider.retry.scheduled", ref)
                 await asyncio.sleep(delay)
         raise AssertionError("No attempt configured")
 
     async def _attempt(
         self, provider: BaseProvider, messages: list[Message], ref: Reference
+    ) -> CompletionResult:
+        ledger = self.ledger
+        if not ledger:
+            return await self._send(provider, messages, ref, None)
+        await ledger.acquire()
+        try:
+            reservation, prepared = ledger.reserve(ref, provider, messages)
+            try:
+                return await self._send(provider, prepared, ref, reservation)
+            finally:
+                if reservation.reservation_id in ledger.pending:
+                    ledger.release(reservation)
+        finally:
+            if ledger.gate:
+                ledger.gate.release()
+
+    async def _send(
+        self,
+        provider: BaseProvider,
+        messages: list[Message],
+        ref: Reference,
+        reservation: Reservation | None,
     ) -> CompletionResult:
         start = utcnow()
         tick = time.monotonic()
@@ -200,9 +226,20 @@ class Dispatch:
         usage = None
         result = None
         try:
-            pending = provider.complete(messages)
+            ledger = self.ledger
+
+            async def invoke() -> CompletionResult:
+                if ledger and reservation:
+                    ledger.dispatch(reservation)
+                return await provider.complete(messages)
+
             timeout = self.policy.attempt_timeout or provider.config.request_timeout
-            result = await asyncio.wait_for(pending, timeout)
+            if ledger:
+                timeout = min(timeout, provider.config.request_timeout)
+                left = ledger.remaining()
+                if left is not None:
+                    timeout = min(timeout, left)
+            result = await asyncio.wait_for(invoke(), timeout)
             if not isinstance(result, CompletionResult):
                 raise InvalidResponse()
             usage = valid_usage(result.usage)
@@ -214,8 +251,12 @@ class Dispatch:
             ):
                 raise InvalidResponse(usage)
             status = "success"
+        except Exhausted:
+            raise
         except Exception as exc:  # noqa: BLE001 - single provider exception boundary
             usage = valid_usage(getattr(exc, "usage", None))
+            if self.ledger and self.ledger.remaining() == 0:
+                self.ledger.reject("deadline", ref)
             problem = normalize(exc, ref)
             status = "timed_out" if problem.category == Category.TIMEOUT else "failed"
         finally:
@@ -226,6 +267,8 @@ class Dispatch:
                 )
                 if before != breaker.state:
                     self.emit(_TRANSITIONS[breaker.state], ref)
+            if self.ledger and reservation and reservation.reservation_id in self.ledger.dispatched:
+                self.ledger.settle(reservation, usage)
             charged, fields = reconcile(usage, provider)
             if charged is not None:
                 self.charge(charged)

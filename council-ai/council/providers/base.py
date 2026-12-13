@@ -38,8 +38,13 @@ class ProviderConfig:
     request_timeout: float = 120.0
     rates: Rates | None = None
     breaker: BreakerPolicy | None = None
+    context_window: int | None = None
 
     def __post_init__(self) -> None:
+        if self.context_window is not None and (
+            type(self.context_window) is not int or not 0 <= self.context_window <= 10**12
+        ):
+            raise ValueError("Invalid context window")
         if not all(
             math.isfinite(n) and n > 0 for n in (self.connect_timeout, self.request_timeout)
         ):
@@ -84,6 +89,13 @@ class BaseProvider(abc.ABC):
         self.config = config
         self.scope = uuid4().hex
         self.circuit = Circuit(config.breaker) if config.breaker else None
+
+    def estimate_input(self, messages: list[Message]) -> int:
+        """Override for a local model tokenizer with full request framing."""
+        return 32 + sum(
+            16 + len(m.role.encode()) + len(m.content.encode()) + len((m.name or "").encode())
+            for m in messages
+        )
 
     @abc.abstractmethod
     async def complete(self, messages: list[Message]) -> CompletionResult:

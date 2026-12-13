@@ -9,6 +9,7 @@ from .orchestrator import DeliberationResult, Orchestrator, SynthesisStrategy
 from .packs import PACK_REGISTRY, list_packs, load_pack
 from .providers import available_providers, create_provider
 from .providers.base import CompletionResult, Message, ProviderConfig
+from .resources import Budget
 from .synthesis import (
     SYNTHESIS_PROMPT,
     ConsensusChecker,
@@ -26,6 +27,7 @@ __all__ = [
     "COST_TABLE",
     "PACK_REGISTRY",
     "SYNTHESIS_PROMPT",
+    "Budget",
     "CompletionResult",
     "ConsensusChecker",
     "ConversationMemory",

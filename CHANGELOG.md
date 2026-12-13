@@ -4,6 +4,12 @@ All notable changes to Council AI (Quorum) are documented here.
 
 ## Unreleased
 
+- Added [opt-in run budgets](docs/architecture/resource-management.md)
+  with atomic attempt admission, context checks, deadline cleanup and an
+  immutable spending summary. Budget exhaustion skips the session write.
+  Ollama now receives the configured max_tokens just like other adapters.
+  Judge recovery propagates local resource stops.
+
 - Added [provider recovery](docs/architecture/provider-resilience.md),
   per-attempt cost and usage, optional circuit breakers and explicit fallback.
   Retry middleware now uses the same bounded transport policy.

@@ -26,6 +26,8 @@ from .orchestrator import Orchestrator, SynthesisStrategy
 from .packs import load_pack
 from .providers import create_provider
 from .providers.base import ProviderConfig
+from .providers.contracts import Rates
+from .resources import Budget
 from .synthesis import build_synthesis_engine
 
 
@@ -89,6 +91,8 @@ def _parse_counselor(data: dict[str, Any], index: int) -> Counselor:
         temperature=data.get("temperature", 0.7),
         max_tokens=data.get("max_tokens", 1024),
         extra=data.get("extra", {}),
+        context_window=data.get("context_window"),
+        rates=Rates.model_validate(data["rates"]) if data.get("rates") is not None else None,
     )
     provider = create_provider(provider_cfg)
     name = data.get("name", f"Counselor-{index + 1}")
@@ -112,6 +116,8 @@ def _build_counselors_from_pack(
             "provider": override.get("provider", provider),
             "model": override.get("model", model),
             "name": override.get("name", cdef["name"]),
+            "rates": override.get("rates"),
+            "context_window": override.get("context_window"),
             "persona": override.get("persona", cdef["persona"]),
             "base_url": override.get("base_url"),
             "temperature": override.get("temperature", 0.7),
@@ -172,6 +178,7 @@ def build_from_dict(data: dict[str, Any]) -> Orchestrator:
 
     return Orchestrator(
         counselors=counselors,
+        budget=Budget.model_validate(data["budget"]) if "budget" in data else None,
         rounds=settings.get("rounds", 2),
         until_consensus=until_consensus,
         max_rounds=settings.get("max_rounds", 50),

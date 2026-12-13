@@ -127,6 +127,12 @@ asyncio.run(main())
 
 ## Configuration
 
+For trusted SDK and local CLI files see the [budget configuration reference](docs/architecture/resource-management.md).
+A top-level budget can constrain tokens, USD, calls, rounds, concurrency and
+elapsed time. Each counselor can supply context_window and versioned rates.
+Check execution.budget.reason and candidate_id before using a degraded answer.
+The web client cannot supply these policies.
+
 Quorum uses JSON or YAML config files. **API keys are read only from `.env`** — not from config files. Copy `.env.example` to `.env` and add the keys for providers you use.
 
 ```json

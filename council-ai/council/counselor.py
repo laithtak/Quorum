@@ -98,6 +98,10 @@ class Counselor:
                         cfg.temperature,
                         cfg.max_tokens,
                         cfg.extra,
+                        cfg.context_window,
+                        (journal.ledger.policy.context_window, journal.ledger.policy.overflow)
+                        if journal and journal.ledger
+                        else None,
                     ],
                     sort_keys=True,
                 )

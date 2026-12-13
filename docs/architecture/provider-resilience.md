@@ -10,7 +10,9 @@ complete method directly bypasses these policies.
 flowchart TD
   Call[Logical model call] --> Cache{Cache hit?}
   Cache -->|Yes| Reuse[Return cached text and origin]
-  Cache -->|No| Admit{Circuit admits?}
+  Cache -->|No| Budget{Resources admitted?}
+  Budget -->|No| Stop[Budget exhausted]
+  Budget -->|Yes| Admit{Circuit admits?}
   Admit -->|No| Reject[Record local rejection]
   Admit -->|Yes| Try[Timed provider attempt]
   Try --> Ledger[Reconcile known usage]
@@ -20,7 +22,7 @@ flowchart TD
   Retry -->|No| Error[Raise sanitized error]
   Retry -->|Yes| Wait[Cancellable backoff]
   Wait --> Select[Primary or authorized final fallback]
-  Select --> Admit
+  Select --> Budget
 ```
 
 ## Trusted SDK configuration
@@ -92,7 +94,9 @@ retries. Gemini requires HttpRetryOptions and configures a single attempt.
 Legacy RetryMiddleware translates max_retries into max_attempts by adding
 one. Multiple retry owners are rejected. Custom providers must disable hidden
 retries. A consensus format correction is a separate logical call. There is
-no whole-run ceiling yet.
+an optional [per-run ceiling](resource-management.md). With a budget the
+shortest request, attempt and remaining run time wins. Local rejections
+cannot trigger recovery or penalize a circuit. Ollama forwards max_tokens.
 
 ## Circuit ownership
 
@@ -162,10 +166,11 @@ cache text is sensitive and requires private storage.
 
 ## Deployment and next gate
 
-Keep the web service private. PR #5 is independently required for web
-configuration restrictions and ownership enforcement. Do not accept fallback
+Keep the web service private. PR #5 added web configuration
+restrictions and ownership checks. A session reuses its clients across
+requests. Reconfiguration replaces them and resets breaker history.
+Rebuilding SDK panels per request has the same effect. Do not accept fallback
 destinations from untrusted input. No distributed authorization, rate limits
-or outbound network policy are supplied here. Item 05 must reserve before
-every attempt, retry, fallback, judge repair and synthesis, enforce global
-deadlines and limit retained work. Current event retention is 512 entries
+or outbound network policy are supplied here. Item 05 checks every attempt, retry,
+fallback, judge repair and synthesis within the configured run limits. Current event retention is 512 entries
 while the attempt ledger grows with dispatch count.

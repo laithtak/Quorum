@@ -37,5 +37,6 @@ class OllamaProvider(BaseProvider):
             model=self.config.model,
             messages=cast(list[ChatCompletionMessageParam], formatted),
             temperature=self.config.temperature,
+            max_tokens=self.config.max_tokens,
         )
         return openai_result(self.config.model, resp)

@@ -67,7 +67,7 @@ defaults. Keep calibration data separate. See [delivery gates](../roadmap.md).
 
 The [single-run pipeline](execution.md) implements fixed and consensus loops,
 bounded event history, cancellation and revision-checked memory. Routing,
-budgets, durable storage and verification remain proposals. In-process
+durable storage and verification remain proposals. In-process
 memory accepts the first successful commit and rejects stale writers.
 
 Item 03 integrates [structured assessment](consensus.md) into the round
@@ -77,6 +77,8 @@ Verification, calibrated confidence and evidence remain independent future work.
 ## Provider boundary in item 04
 
 [Dispatch](provider-resilience.md) wraps one logical model call with bounded
-transport recovery and per-attempt reconciliation. Item 05 should admit or
-reject spending immediately before each transport, including fallback. The
-callback must also respect the remaining run deadline before sleeping.
+transport recovery and per-attempt reconciliation. Item 05 adds a [request ledger](resource-management.md)
+inside this boundary. Cache hits count as logical work. Every transport
+including recovery needs a separate reservation. The run coordinator bounds
+stage duration and owns the terminal outcome. Item 06 will replay fixed
+inputs against equivalent limits and capture quality, cost and elapsed time.

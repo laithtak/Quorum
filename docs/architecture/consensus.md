@@ -116,7 +116,7 @@ with one optional fresh format correction per round. The original malformed
 text is never replayed. Provider failures are recorded without raw errors.
 Middleware transport retries remain independent. All logical judge calls
 use scoped counselor accounting. Provider output can consume resources
-before parsing. Full context and spending limits remain item 05.
+before parsing. [Run limits](resource-management.md) apply to each repair. Admission stops propagate without an invented verdict.
 
 Keep result.candidates, result.assessments and transcripts private. Only
 execution.assessments and journal summaries omit raw model content. The

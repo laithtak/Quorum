@@ -14,3 +14,23 @@ describe structured judges, quorum rules and how to inspect dissent.
 covers retry policy, optional fallback, per-client circuit breakers, failure
 records and USD subtotals. Check result.execution.cost_complete before
 interpreting a numeric total.
+
+## Resource limits
+
+Pass a Budget to Orchestrator or load a trusted local configuration.
+The [reference and example](../docs/architecture/resource-management.md)
+cover all limits, versioned provider rates and context behavior.
+
+```python
+from council import Budget, Orchestrator
+
+async def evaluate(members, question):
+    policy = Budget(max_provider_attempts=8, synthesis_attempts=1,
+                    max_concurrent_calls=2, deadline_ms=15000)
+    run = Orchestrator(members, rounds=1, budget=policy).prepare(question)
+    result = await run.collect()
+    return result.final_response, run.record.state, run.record.budget
+```
+
+Exhaustion defaults to an empty answer. Inspect the record even if text is
+present. An opt-in best_available answer carries the original candidate ID.
