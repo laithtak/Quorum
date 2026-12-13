@@ -6,3 +6,6 @@ This directory contains Quorum’s Python source and the `council` CLI. Install 
 
 See [execution records and cancellation](../docs/architecture/execution.md)
 for run-scoped usage, safe diagnostics and concurrent session behavior.
+
+[Consensus configuration and examples](../docs/architecture/consensus.md)
+describe structured judges, quorum rules and how to inspect dissent.

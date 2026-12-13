@@ -69,3 +69,7 @@ The [single-run pipeline](execution.md) implements fixed and consensus loops,
 bounded event history, cancellation and revision-checked memory. Routing,
 budgets, durable storage and verification remain proposals. In-process
 memory accepts the first successful commit and rejects stale writers.
+
+Item 03 integrates [structured assessment](consensus.md) into the round
+loop and final synthesis. A completed run can have unresolved disagreement.
+Verification, calibrated confidence and evidence remain independent future work.

@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .agreement import Policy, Summary
 from .usage import TokenUsage
 
 
@@ -45,6 +46,7 @@ EngineName = Literal["single", "voting", "ranked", "consensus", "custom"]
 
 
 class Settings(Frozen):
+    consensus_policy: Policy | None = None
     rounds: int
     until_consensus: bool
     max_rounds: int
@@ -81,6 +83,11 @@ Kind = Literal[
     "model.cancelled",
     "deliberation.round.started",
     "deliberation.round.completed",
+    "consensus.started",
+    "consensus.assessed",
+    "consensus.invalid",
+    "consensus.disagreement_detected",
+    "consensus.stopping_decision",
     "synthesis.started",
     "synthesis.completed",
     "run.completed",
@@ -101,7 +108,7 @@ class Event(Frozen):
     timestamp: datetime = Field(default_factory=utcnow)
     state: State
     type: Kind
-    payload: Outcome | ModelCall | Round | None = None
+    payload: Outcome | ModelCall | Round | Summary | None = None
 
     @model_validator(mode="after")
     def check_payload(self) -> Event:
@@ -114,7 +121,12 @@ class Event(Frozen):
                 "model.cancelled": {"cancelled"},
             }
             valid = isinstance(self.payload, Outcome) and self.payload.status in allowed[self.type]
-        elif self.type.startswith("deliberation."):
+        elif self.type.startswith("consensus.") and self.type not in (
+            "consensus.started",
+            "consensus.invalid",
+        ):
+            valid = isinstance(self.payload, Summary) and self.payload.run_id == self.run_id
+        elif self.type.startswith(("deliberation.", "consensus.")):
             valid = isinstance(self.payload, Round)
         else:
             valid = self.payload is None
@@ -137,6 +149,7 @@ class Record(Frozen):
     sequence: int
     events: tuple[Event, ...]
     outcomes: tuple[Outcome, ...]
+    assessments: tuple[Summary, ...] = ()
 
 
 class Journal:
@@ -156,18 +169,23 @@ class Journal:
         self.state = State.PENDING
         self.sequence = 0
         self.events: deque[Event] = deque(maxlen=512)
+        self.assessments: list[Summary] = []
         self.outcomes: list[Outcome] = []
         self.history: tuple[tuple[str, str], ...] = ()
         self.revision: int | None = None
         self.record: Record | None = None
         self.emit("run.started")
 
-    def emit(self, kind: Kind, payload: Outcome | ModelCall | Round | None = None) -> None:
+    def emit(
+        self, kind: Kind, payload: Outcome | ModelCall | Round | Summary | None = None
+    ) -> None:
         if self.record is not None or kind in {"run.failed", "run.cancelled", "run.completed"}:
             raise ValueError("Terminal events are owned by transition")
         self._append(kind, payload)
 
-    def _append(self, kind: Kind, payload: Outcome | ModelCall | Round | None = None) -> None:
+    def _append(
+        self, kind: Kind, payload: Outcome | ModelCall | Round | Summary | None = None
+    ) -> None:
         event = Event(
             run_id=self.run_id,
             sequence=self.sequence + 1,
@@ -208,6 +226,7 @@ class Journal:
             sequence=self.sequence,
             events=tuple(self.events),
             outcomes=tuple(self.outcomes),
+            assessments=tuple(self.assessments),
         )
         self.history = ()
 

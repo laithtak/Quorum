@@ -1,6 +1,6 @@
 # Quorum 2.0 delivery plan
 
-01 merged in [PR #2](https://github.com/laithtak/Quorum/pull/2). Item 02 is under review. Items 03–20 are proposed. See the
+01 merged in [PR #2](https://github.com/laithtak/Quorum/pull/2). 02 merged in [PR #3](https://github.com/laithtak/Quorum/pull/3). Item 03 is under review. See the
 [audit](audits/repository-audit.md), [current design](architecture/current-state.md),
 [RFC](architecture/target-state.md), [run ownership](adr/001-run-ownership.md)
 and [agreement decision](adr/002-agreement.md).
@@ -10,7 +10,16 @@ and [agreement decision](adr/002-agreement.md).
 The [execution contract](architecture/execution.md) is exercised in
 council-ai/tests/test_execution.py and test_execution_adapters.py. Local
 Python 3.12 coverage reached 99% in execution.py and 98% in orchestrator.py.
-The next SDK change is structured consensus (03).
+
+
+## Item 03 evidence
+
+[Structured consensus](architecture/consensus.md) adds validated judge
+reports, candidate provenance and explicit stopping. On Python 3.12 the
+suite grew from 89 to 145 passing tests and statement coverage from 83%
+to 86%. Seven synthetic regression cases are inputs for item 06, with no
+accuracy claim. Prioritize a separate P0 web change before provider resilience
+(04).
 
 ## P0 deployment gate · pulled forward from 16
 

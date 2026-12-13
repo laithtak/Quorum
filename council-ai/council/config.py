@@ -8,6 +8,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 
+from .agreement import Policy
 from .counselor import DEFAULT_PERSONA, Counselor
 from .env_keys import (
     PROVIDER_ENV_KEYS,
@@ -15,7 +16,7 @@ from .env_keys import (
     provider_requires_key,
     resolve_api_key,
 )
-from .middleware import MiddlewareStack
+from .middleware import Middleware, MiddlewareStack
 from .middleware.cache_mw import CacheMiddleware
 from .middleware.logging_mw import LoggingMiddleware
 from .middleware.rate_limit_mw import RateLimitMiddleware
@@ -38,7 +39,7 @@ def _resolve_env(value: str | None) -> str | None:
 
 def build_middleware_stack(config_list: list[dict[str, Any]]) -> MiddlewareStack:
     """Build a middleware stack from config entries."""
-    middlewares = []
+    middlewares: list[Middleware] = []
     for entry in config_list:
         mtype = entry.get("type", "")
         if mtype == "logging":
@@ -179,6 +180,9 @@ def build_from_dict(data: dict[str, Any]) -> Orchestrator:
         parallel_within_round=settings.get("parallel", False),
         middleware=middleware,
         synthesis_engine=synthesis_engine,
+        consensus_policy=Policy.model_validate(settings["consensus_policy"])
+        if "consensus_policy" in settings
+        else None,
     )
 
 
@@ -191,7 +195,7 @@ def build_quick(
 ) -> Orchestrator:
     """Quick helper to build a council from a list of model names on one provider."""
     if pack:
-        data = {
+        data: dict[str, Any] = {
             "pack": pack,
             "provider": provider,
             "model": models[0] if models else "gpt-4o",

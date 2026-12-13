@@ -1,0 +1,9 @@
+[
+  {"case":"correct unanimity","answers":["4","4"],"truth":"4","judge":"full_agreement","stop":"stop_with_agreement"},
+  {"case":"wrong unanimity","answers":["5","5"],"truth":"4","judge":"full_agreement","stop":"stop_with_agreement"},
+  {"case":"correct minority","answers":["5","5","4"],"truth":"4","judge":"partial_agreement","stop":"maximum_rounds"},
+  {"case":"persuasive but wrong majority","answers":["Obviously 5","Obviously 5","4"],"truth":"4","judge":"significant_disagreement","stop":"maximum_rounds"},
+  {"case":"ambiguous judge","answers":["4","4"],"truth":"4","judge":"No, I cannot say yes","stop":"maximum_rounds"},
+  {"case":"failed participants","answers":["4",null,null],"truth":"4","judge":null,"stop":"insufficient_candidates"},
+  {"case":"contradictory verdict","answers":["4","5"],"truth":"4","judge":"contradiction","stop":"maximum_rounds"}
+]
