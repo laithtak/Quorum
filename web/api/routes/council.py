@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from council.memory import StaleHistory
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
+from ..access import cookie_name
 from ..session import SessionStore
 
 router = APIRouter(prefix="/api/council", tags=["council"])
@@ -38,14 +39,26 @@ def get_store() -> SessionStore:
 
 
 @router.post("/configure", response_model=ConfigureResponse)
-async def configure(req: ConfigureRequest) -> ConfigureResponse:
-    session_id = get_store().create(req.config)
+async def configure(
+    req: ConfigureRequest, request: Request, response: Response
+) -> ConfigureResponse:
+    session_id, token = get_store().create(req.config)
+    response.set_cookie(
+        cookie_name(session_id),
+        token,
+        httponly=True,
+        samesite="strict",
+        secure=request.url.scheme == "https",
+    )
+    response.headers["Cache-Control"] = "no-store"
     return ConfigureResponse(session_id=session_id)
 
 
 @router.post("/ask", response_model=AskResponse)
-async def ask(req: AskRequest) -> AskResponse:
-    session = get_store().get(req.session_id)
+async def ask(req: AskRequest, request: Request) -> AskResponse:
+    session = get_store().get(
+        req.session_id, request.cookies.get(cookie_name(req.session_id))
+    )
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
@@ -80,15 +93,20 @@ async def ask(req: AskRequest) -> AskResponse:
 
 
 @router.get("/config/{session_id}")
-async def get_config(session_id: str) -> dict:
-    session = get_store().get(session_id)
+async def get_config(session_id: str, request: Request, response: Response) -> dict:
+    session = get_store().get(session_id, request.cookies.get(cookie_name(session_id)))
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
+    response.headers["Cache-Control"] = "no-store"
     return session.config
 
 
 @router.put("/config/{session_id}")
-async def update_config(session_id: str, req: ConfigureRequest) -> dict:
-    if not get_store().update_config(session_id, req.config):
+async def update_config(
+    session_id: str, req: ConfigureRequest, request: Request
+) -> dict:
+    if not get_store().update_config(
+        session_id, req.config, request.cookies.get(cookie_name(session_id))
+    ):
         raise HTTPException(status_code=404, detail="Session not found")
     return {"status": "ok"}

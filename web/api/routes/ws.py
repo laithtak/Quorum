@@ -9,6 +9,8 @@ from council.memory import StaleHistory
 from council.models import TurnRecord
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from ..access import ORIGINS, cookie_name
+
 router = APIRouter(tags=["websocket"])
 
 
@@ -16,12 +18,12 @@ router = APIRouter(tags=["websocket"])
 async def deliberation_stream(websocket: WebSocket, session_id: str) -> None:
     from ..main import store
 
-    await websocket.accept()
-    session = store.get(session_id)
-    if not session:
-        await websocket.send_json({"type": "error", "message": "Session not found"})
-        await websocket.close()
+    origin = websocket.headers.get("origin")
+    session = store.get(session_id, websocket.cookies.get(cookie_name(session_id)))
+    if session is None or (origin is not None and origin not in ORIGINS):
+        await websocket.close(code=1008)
         return
+    await websocket.accept()
 
     try:
         while True:
