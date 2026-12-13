@@ -13,7 +13,7 @@ function useWebSocket(sessionId, onMessage) {
   const connect = useCallback(() => {
     if (!sessionId) return
     const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    const host = import.meta.env.DEV ? 'localhost:8000' : window.location.host
+    const host = window.location.host
     const ws = new WebSocket(`${protocol}://${host}/ws/${sessionId}`)
     ws.onmessage = (e) => onMessage(JSON.parse(e.data))
     wsRef.current = ws
@@ -72,6 +72,7 @@ export default function App() {
         body: JSON.stringify({ config }),
       })
       const data = await res.json()
+      if (!res.ok) throw new Error(data.detail || 'Unable to configure session')
       setSessionId(data.session_id)
       setTurns([])
       setFinalResponse('')
