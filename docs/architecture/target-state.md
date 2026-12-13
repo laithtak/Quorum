@@ -62,3 +62,10 @@ cost ceilings and deadlines. Capture per-case raw outputs on synthetic data,
 versions, seeds, environment, latency, calls, cost and failures. Report
 paired correctness changes, false consensus and abstentions before changing
 defaults. Keep calibration data separate. See [delivery gates](../roadmap.md).
+
+## Implementation boundary for item 02
+
+The [single-run pipeline](execution.md) implements fixed and consensus loops,
+bounded event history, cancellation and revision-checked memory. Routing,
+budgets, durable storage and verification remain proposals. In-process
+memory accepts the first successful commit and rejects stale writers.
