@@ -54,8 +54,8 @@ export default function App() {
       setTurns((prev) => [...prev, msg])
     } else if (msg.type === 'final') {
       setFinalResponse(msg.content)
-      setUsage({ items: msg.usage, total: msg.total_cost_usd })
-      setStatus('Deliberation complete.')
+      setUsage({ items: msg.usage, total: msg.total_cost_usd, incomplete: msg.cost_complete === false })
+      setStatus(msg.execution_status ? [msg.execution_status, msg.stopping_decision].filter(Boolean).join(' · ') : 'Deliberation complete.')
     } else if (msg.type === 'error') {
       setStatus(`Error: ${msg.message}`)
     }
@@ -181,7 +181,7 @@ export default function App() {
           </div>
           {usage && (
             <p className="text-xs text-slate-500 mt-2">
-              Total cost: ${usage.total?.toFixed(4)} · {usage.items?.length} counselors tracked
+              {usage.incomplete ? "Incomplete subtotal" : "Cost estimate"}: ${usage.total?.toFixed(4)} · {usage.items?.length} counselors tracked
             </p>
           )}
         </footer>

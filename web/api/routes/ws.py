@@ -14,6 +14,8 @@ router = APIRouter(tags=["websocket"])
 
 @router.websocket("/ws/{session_id}")
 async def deliberation_stream(websocket: WebSocket, session_id: str) -> None:
+    from council.providers.contracts import NoUsableProposals, ProviderError
+
     from ..main import store
 
     await websocket.accept()
@@ -53,6 +55,19 @@ async def deliberation_stream(websocket: WebSocket, session_id: str) -> None:
                         await websocket.send_json(
                             {
                                 "type": "final",
+                                **(
+                                    {
+                                        "execution_status": run.state.value,
+                                        "stopping_decision": run.result.stopping_decision,
+                                    }
+                                    if run.state.value != "completed"
+                                    else {}
+                                ),
+                                **(
+                                    {"cost_complete": False}
+                                    if run.record and not run.record.cost_complete
+                                    else {}
+                                ),
                                 "content": item,
                                 "usage": [
                                     {
@@ -68,6 +83,11 @@ async def deliberation_stream(websocket: WebSocket, session_id: str) -> None:
                                 "total_cost_usd": total_cost,
                             }
                         )
+    except (ProviderError, NoUsableProposals):
+        await websocket.send_json(
+            {"type": "error", "message": "Provider execution failed"}
+        )
+        await websocket.close(code=1011)
     except StaleHistory:
         await websocket.send_json(
             {"type": "error", "message": "Session history changed"}

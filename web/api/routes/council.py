@@ -29,6 +29,9 @@ class AskResponse(BaseModel):
     turns: list[dict]
     usage: list[dict]
     total_cost_usd: float
+    execution_status: str
+    cost_complete: bool
+    stopping_decision: str | None
 
 
 def get_store() -> SessionStore:
@@ -49,11 +52,19 @@ async def ask(req: AskRequest) -> AskResponse:
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
+    from council.providers.contracts import NoUsableProposals, ProviderError
+
     try:
         result = await session.orchestrator.deliberate(req.query)
+    except (ProviderError, NoUsableProposals):
+        raise HTTPException(502, "Provider execution failed") from None
     except StaleHistory as exc:
         raise HTTPException(status_code=409, detail="Session history changed") from exc
+    assert result.execution is not None
     return AskResponse(
+        execution_status=result.execution.state.value,
+        cost_complete=result.execution.cost_complete,
+        stopping_decision=result.stopping_decision,
         final_response=result.final_response,
         turns=[
             {

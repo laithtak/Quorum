@@ -4,6 +4,13 @@ All notable changes to Council AI (Quorum) are documented here.
 
 ## Unreleased
 
+- Added [provider recovery](docs/architecture/provider-resilience.md),
+  per-attempt cost and usage, optional circuit breakers and explicit fallback.
+  Retry middleware now uses the same bounded transport policy.
+- Empty panels fail before synthesis. Refusal-only and insufficient
+  until-consensus runs can abstain. Errors no longer echo provider text.
+  Treat numeric cost as a subtotal when pricing is incomplete.
+
 - Structured consensus replaces free-text YES checks. See the [migration notes](docs/architecture/consensus.md) for stopping decisions and strict ballot handling.
 
 - Added request-scoped execution records and cancellation for the shared

@@ -268,9 +268,13 @@ async def test_empty_and_input_limit(make_counselor):
     for answers, status in [(["", "4"], "insufficient"), (["4" * 65537, "4"], "input_limit")]:
         result = await panel(make_counselor, answers, never, until_consensus=True).deliberate("q")
         assert result.assessments[0].validation == status
-        assert len(result.execution.outcomes) == 3
         if not answers[0]:
-            assert result.candidates[0].outcome == "missing"
+            assert result.candidates[0].outcome == "failed"
+            assert result.execution.state == State.ABSTAINED
+            assert len(result.execution.outcomes) == 2
+            assert result.final_response == ""
+        else:
+            assert len(result.execution.outcomes) == 3
 
 
 async def test_disagreement_limit_and_redaction(make_counselor):
@@ -315,7 +319,9 @@ async def test_configured_minimum_and_policy(make_counselor):
         consensus_policy=Policy(min_valid=3),
     ).deliberate("q")
     assert result.stopping_decision == Decision.INSUFFICIENT
-    assert len(result.execution.outcomes) == 3
+    assert len(result.execution.outcomes) == 2
+    assert result.execution.state == State.ABSTAINED
+    assert not result.final_response
 
 
 @pytest.mark.parametrize(("strategy", "ballot"), [("voting", "Beta"), ("ranked", "Beta, Alpha")])

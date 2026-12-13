@@ -9,3 +9,8 @@ for run-scoped usage, safe diagnostics and concurrent session behavior.
 
 [Consensus configuration and examples](../docs/architecture/consensus.md)
 describe structured judges, quorum rules and how to inspect dissent.
+
+[Provider recovery and attempt accounting](../docs/architecture/provider-resilience.md)
+covers retry policy, optional fallback, per-client circuit breakers, failure
+records and USD subtotals. Check result.execution.cost_complete before
+interpreting a numeric total.

@@ -5,8 +5,9 @@ from __future__ import annotations
 from google import genai
 from google.genai import types
 
-from ..usage import TokenUsage, calculate_cost
+from ..usage import TokenUsage
 from .base import BaseProvider, CompletionResult, Message, ProviderConfig
+from .contracts import InvalidResponse
 
 
 class GoogleProvider(BaseProvider):
@@ -14,7 +15,15 @@ class GoogleProvider(BaseProvider):
 
     def __init__(self, config: ProviderConfig) -> None:
         super().__init__(config)
-        self._client = genai.Client(api_key=config.api_key)
+        if not hasattr(types, "HttpRetryOptions"):
+            raise ValueError("Gemini SDK must support explicit retry control")
+        self._client = genai.Client(
+            api_key=config.api_key,
+            http_options=types.HttpOptions(
+                retry_options=types.HttpRetryOptions(attempts=1),
+                async_client_args={"timeout": config.timeout()},
+            ),
+        )
 
     async def complete(self, messages: list[Message]) -> CompletionResult:
         system_text = ""
@@ -38,16 +47,27 @@ class GoogleProvider(BaseProvider):
             contents=contents,
             config=config,
         )
-        text = resp.text or ""
+
         usage = None
-        if resp.usage_metadata:
+        if (
+            resp.usage_metadata
+            and resp.usage_metadata.prompt_token_count is not None
+            and resp.usage_metadata.candidates_token_count is not None
+        ):
             prompt = resp.usage_metadata.prompt_token_count or 0
             completion = resp.usage_metadata.candidates_token_count or 0
             usage = TokenUsage(
                 prompt_tokens=prompt,
                 completion_tokens=completion,
-                total_tokens=prompt + completion,
-                estimated_cost_usd=calculate_cost(self.config.model, prompt, completion),
+                total_tokens=getattr(resp.usage_metadata, "total_token_count", None)
+                or prompt + completion,
                 model=self.config.model,
             )
-        return CompletionResult(text=text, usage=usage)
+        candidates = getattr(resp, "candidates", None)
+        if (
+            candidates
+            and str(candidates[0].finish_reason).split(".")[-1]
+            in {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT"}
+        ) or getattr(getattr(resp, "prompt_feedback", None), "block_reason", None):
+            raise InvalidResponse(usage, refused=True)
+        return CompletionResult(text=resp.text or "", usage=usage)

@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .agreement import Policy, Summary
+from .providers.contracts import Attempt, Reference
 from .usage import TokenUsage
 
 
@@ -33,7 +34,7 @@ class State(str, Enum):
 _NEXT = {
     State.PENDING: {State.EXECUTING},
     State.EXECUTING: {State.DELIBERATING},
-    State.DELIBERATING: {State.DELIBERATING, State.SYNTHESIZING},
+    State.DELIBERATING: {State.DELIBERATING, State.SYNTHESIZING, State.ABSTAINED},
     State.SYNTHESIZING: {State.COMPLETED, State.PARTIALLY_COMPLETED},
 }
 
@@ -67,6 +68,7 @@ class ModelCall(Frozen):
 
 
 class Outcome(ModelCall):
+    origin: UUID | None = None
     status: Literal["reported", "unknown", "cached", "failed", "cancelled"]
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
@@ -75,6 +77,19 @@ class Outcome(ModelCall):
 
 
 Kind = Literal[
+    "provider.attempt.started",
+    "provider.attempt.completed",
+    "provider.attempt.failed",
+    "provider.attempt.timed_out",
+    "provider.attempt.cancelled",
+    "provider.attempt.rejected",
+    "provider.retry.scheduled",
+    "provider.fallback.started",
+    "provider.circuit.opened",
+    "provider.circuit.half_open",
+    "provider.circuit.closed",
+    "usage.reconciled",
+    "run.abstained",
     "run.started",
     "run.state.changed",
     "model.started",
@@ -108,11 +123,19 @@ class Event(Frozen):
     timestamp: datetime = Field(default_factory=utcnow)
     state: State
     type: Kind
-    payload: Outcome | ModelCall | Round | Summary | None = None
+    payload: Outcome | ModelCall | Round | Summary | Attempt | Reference | None = None
 
     @model_validator(mode="after")
     def check_payload(self) -> Event:
-        if self.type == "model.started":
+        if self.type.startswith("provider.") or self.type == "usage.reconciled":
+            valid = isinstance(self.payload, Reference) and self.payload.run_id == self.run_id
+            if (
+                self.type == "usage.reconciled"
+                or self.type.startswith("provider.attempt.")
+                and self.type != "provider.attempt.started"
+            ):
+                valid = valid and isinstance(self.payload, Attempt)
+        elif self.type == "model.started":
             valid = type(self.payload) is ModelCall
         elif self.type.startswith("model."):
             allowed = {
@@ -150,6 +173,11 @@ class Record(Frozen):
     events: tuple[Event, ...]
     outcomes: tuple[Outcome, ...]
     assessments: tuple[Summary, ...] = ()
+    attempts: tuple[Attempt, ...] = ()
+
+    @property
+    def cost_complete(self) -> bool:
+        return all(a.pricing != "unknown" for a in self.attempts)
 
 
 class Journal:
@@ -169,6 +197,7 @@ class Journal:
         self.state = State.PENDING
         self.sequence = 0
         self.events: deque[Event] = deque(maxlen=512)
+        self.attempts: list[Attempt] = []
         self.assessments: list[Summary] = []
         self.outcomes: list[Outcome] = []
         self.history: tuple[tuple[str, str], ...] = ()
@@ -177,14 +206,23 @@ class Journal:
         self.emit("run.started")
 
     def emit(
-        self, kind: Kind, payload: Outcome | ModelCall | Round | Summary | None = None
+        self,
+        kind: Kind,
+        payload: Outcome | ModelCall | Round | Summary | Attempt | Reference | None = None,
     ) -> None:
-        if self.record is not None or kind in {"run.failed", "run.cancelled", "run.completed"}:
+        if self.record is not None or kind in {
+            "run.failed",
+            "run.cancelled",
+            "run.completed",
+            "run.abstained",
+        }:
             raise ValueError("Terminal events are owned by transition")
         self._append(kind, payload)
 
     def _append(
-        self, kind: Kind, payload: Outcome | ModelCall | Round | Summary | None = None
+        self,
+        kind: Kind,
+        payload: Outcome | ModelCall | Round | Summary | Attempt | Reference | None = None,
     ) -> None:
         event = Event(
             run_id=self.run_id,
@@ -211,6 +249,8 @@ class Journal:
             kind = "run.failed"
         elif target == State.CANCELLED:
             kind = "run.cancelled"
+        elif target == State.ABSTAINED:
+            kind = "run.abstained"
         self._append(kind)
         self.record = Record(
             run_id=self.run_id,
@@ -226,6 +266,7 @@ class Journal:
             sequence=self.sequence,
             events=tuple(self.events),
             outcomes=tuple(self.outcomes),
+            attempts=tuple(self.attempts),
             assessments=tuple(self.assessments),
         )
         self.history = ()
@@ -240,15 +281,21 @@ class Journal:
         call: ModelCall,
         status: Literal["failed", "cancelled", "cached", "unknown"],
         usage: TokenUsage | None = None,
+        origin: UUID | None = None,
     ) -> None:
         outcome = Outcome(
+            origin=origin,
             slot=call.slot,
             call=call.call,
             status="reported" if usage is not None else status,
             prompt_tokens=usage.prompt_tokens if usage else None,
             completion_tokens=usage.completion_tokens if usage else None,
             total_tokens=usage.total_tokens if usage else None,
-            estimated_cost_usd=usage.estimated_cost_usd if usage else None,
+            estimated_cost_usd=next(
+                (a.cost_usd for a in reversed(self.attempts) if a.attempt_id == origin), None
+            )
+            if usage
+            else None,
         )
         kind: Kind = "model.completed"
         if status == "failed":

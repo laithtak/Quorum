@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
+from typing import cast
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, Timeout
+from openai.types.chat import ChatCompletionMessageParam
 
-from ..usage import usage_from_openai_response
-from .base import BaseProvider, CompletionResult, Message, ProviderConfig
+from .base import BaseProvider, CompletionResult, Message, ProviderConfig, openai_result
 
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
@@ -23,6 +24,8 @@ class OpenRouterProvider(BaseProvider):
         )
         title = config.extra.get("x_title") or os.environ.get("OPENROUTER_X_TITLE", "Quorum")
         self._client = AsyncOpenAI(
+            max_retries=0,
+            timeout=Timeout(config.request_timeout, connect=config.connect_timeout),
             api_key=api_key,
             base_url=config.base_url or DEFAULT_BASE_URL,
             default_headers={
@@ -35,10 +38,8 @@ class OpenRouterProvider(BaseProvider):
         formatted = [{"role": m.role, "content": m.content} for m in messages]
         resp = await self._client.chat.completions.create(
             model=self.config.model,
-            messages=formatted,
+            messages=cast(list[ChatCompletionMessageParam], formatted),
             temperature=self.config.temperature,
             max_tokens=self.config.max_tokens,
         )
-        text = resp.choices[0].message.content or ""
-        usage = usage_from_openai_response(self.config.model, resp.usage)
-        return CompletionResult(text=text, usage=usage)
+        return openai_result(self.config.model, resp)

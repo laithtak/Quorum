@@ -76,7 +76,8 @@ async def _judge(
         )
         try:
             raw = await judge.respond(
-                [Message(role="user", content=instruction), Message(role="user", content=data)]
+                [Message(role="user", content=instruction), Message(role="user", content=data)],
+                judge=True,
             )
         except Exception:  # noqa: BLE001 - SDK errors are not safe to serialize
             return None, "provider_error"
@@ -137,7 +138,9 @@ async def assess(
     journal.emit("consensus.stopping_decision", summary)
     return Assessment(
         **summary.model_dump(),
-        judge_model=judge.provider.model_name,
+        judge_model=judge.fallback.model_name
+        if judge.last_fallback and judge.fallback
+        else judge.provider.model_name,
         candidate_ids=ids,
         shared=verdict.shared if verdict else (),
         disputes=verdict.disputes if verdict else (),
@@ -157,7 +160,8 @@ async def check_consensus(
         [
             Message(role="user", content=INSTRUCTIONS),
             Message(role="user", content=json.dumps({"candidates": data})),
-        ]
+        ],
+        judge=True,
     )
     try:
         verdict = parse_verdict(raw, tuple(data))

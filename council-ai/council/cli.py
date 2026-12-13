@@ -64,7 +64,7 @@ def _print_usage(usage_list: list[CounselorUsage], total_cost: float) -> None:
     table.add_column("Prompt", justify="right")
     table.add_column("Completion", justify="right")
     table.add_column("Total", justify="right")
-    table.add_column("Cost (USD)", justify="right")
+    table.add_column("Known subtotal (USD)", justify="right")
     for cu in usage_list:
         table.add_row(
             cu.counselor_name,
@@ -101,14 +101,17 @@ async def _run_session(
                 _print_turn(item)
             else:
                 _print_final(item)
-        if show_usage:
-            _print_usage(run.result.usage, run.result.total_cost_usd)
+        result = run.result
     else:
         with console.status("[bold blue]Council is deliberating..."):
             result = await orchestrator.deliberate(query)
         _print_final(result.final_response)
-        if show_usage:
-            _print_usage(result.usage, result.total_cost_usd)
+    if result.execution and result.execution.state.value != "completed":
+        console.print(f"Execution status: {result.execution.state.value}")
+    if show_usage:
+        _print_usage(result.usage, result.total_cost_usd)
+        if result.execution and not result.execution.cost_complete:
+            console.print("Cost incomplete: some attempts are unpriced.")
 
 
 def _build_orchestrator(
