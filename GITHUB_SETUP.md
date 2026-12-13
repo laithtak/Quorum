@@ -44,37 +44,9 @@ gh repo edit laithtak/Quorum \
 
 ## PyPI trusted publishing
 
-The [release workflow](.github/workflows/release.yml) publishes to PyPI when a `v*` tag is pushed. One-time setup:
+The `council-ai` project on public PyPI is unrelated to Quorum. Do not register a trusted publisher for that name, re-tag to retry publishing under it, or link its PyPI badge from this repository.
 
-1. **Create PyPI account** at [pypi.org](https://pypi.org) (if needed).
-
-2. **Register project** `council-ai` on PyPI (first upload can also be manual).
-
-3. **Trusted publisher** (PyPI → Account → Publishing → Add):
-   - PyPI project name: `council-ai`
-   - Owner: `laithtak`
-   - Repository: `Quorum`
-   - Workflow: `release.yml`
-   - Environment: `pypi`
-
-4. **GitHub environment** (repo → Settings → Environments → `pypi`):
-   - Create environment named `pypi` (matches `release.yml`)
-   - Optional: restrict to `main` / tags only
-
-5. **Re-run or re-tag** if the first `v1.0.0` push ran before trusted publishing was configured:
-   ```bash
-   # Only if the release workflow failed on PyPI publish
-   git tag -d v1.0.0
-   git push origin :refs/tags/v1.0.0
-   git tag -a v1.0.0 -m "Quorum v1.0.0"
-   git push origin v1.0.0
-   ```
-   Do **not** force-push `main`.
-
-6. After PyPI publish succeeds, add the PyPI badge to `README.md`:
-   ```markdown
-   [![PyPI](https://img.shields.io/pypi/v/council-ai)](https://pypi.org/project/council-ai/)
-   ```
+Before publishing Quorum to PyPI, choose a distinct distribution name, update the `[project].name` in `council-ai/pyproject.toml`, and configure trusted publishing for that new name. The `council` command and Python import can stay unchanged. Until then, use the [source install](README.md#install-from-source).
 
 ## Docker (GHCR)
 

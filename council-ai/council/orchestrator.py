@@ -4,28 +4,28 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import AsyncIterator
 
 from .consensus import check_consensus
 from .counselor import Counselor
 from .memory import ConversationMemory
 from .middleware import MiddlewareStack
-from .providers.base import Message
 from .models import TurnRecord
-from .synthesis import SYNTHESIS_PROMPT, SynthesisEngine, SingleSynthesizer
+from .providers.base import Message
+from .synthesis import SYNTHESIS_PROMPT, SingleSynthesizer, SynthesisEngine
 from .usage import CounselorUsage
 
 logger = logging.getLogger("council")
 
 # Re-export TurnRecord for backward compatibility
 __all__ = [
+    "SYNTHESIS_PROMPT",
+    "DeliberationResult",
     "Orchestrator",
     "SynthesisStrategy",
-    "DeliberationResult",
     "TurnRecord",
-    "SYNTHESIS_PROMPT",
 ]
 
 
@@ -294,7 +294,8 @@ class Orchestrator:
         for counselor in self.counselors:
             try:
                 response = await counselor.respond(current_discussion)
-            except Exception as exc:
+            # Keep the round running when any provider raises an SDK error.
+            except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "Counselor %s failed in round %d: %s", counselor.name, round_num, exc
                 )

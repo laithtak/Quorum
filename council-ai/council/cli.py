@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Annotated
 
 import typer
 from rich.console import Console
@@ -144,7 +145,7 @@ def _build_orchestrator(
 @app.command("ask")
 def ask(
     query: str = typer.Argument(..., help="The question or prompt for the council."),
-    config: Path = typer.Option(None, "--config", "-c", help="Path to config file (JSON/YAML)."),
+    config: Annotated[Path | None, typer.Option("--config", "-c", help="Path to config file (JSON/YAML).")] = None,
     models: str = typer.Option(
         None, "--models", "-m",
         help="Comma-separated model names for quick setup.",
@@ -172,7 +173,7 @@ def ask(
 
 @app.command("chat")
 def chat(
-    config: Path = typer.Option(None, "--config", "-c", help="Path to config file (JSON/YAML)."),
+    config: Annotated[Path | None, typer.Option("--config", "-c", help="Path to config file (JSON/YAML).")] = None,
     models: str = typer.Option(
         None, "--models", "-m",
         help="Comma-separated model names for quick setup.",

@@ -1,5 +1,5 @@
 # Quorum Python package
 
-This directory contains the `council-ai` PyPI package and `council` CLI.
+This directory contains Quorum’s Python source and the `council` CLI. Install it [from this repository](../README.md#install-from-source), not from the unrelated `council-ai` project on PyPI.
 
 **Full documentation:** see the [root README](../README.md).

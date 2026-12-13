@@ -4,10 +4,10 @@ import pytest
 
 from council.orchestrator import Orchestrator
 from council.synthesis import (
-    SingleSynthesizer,
-    VotingSynthesizer,
     ConsensusChecker,
     RankedSynthesizer,
+    SingleSynthesizer,
+    VotingSynthesizer,
 )
 
 

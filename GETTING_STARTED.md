@@ -4,7 +4,7 @@ This guide walks you through running Quorum locally and publishing the project o
 
 **Repository:** [github.com/laithtak/Quorum](https://github.com/laithtak/Quorum)
 
-**Naming note:** The product is **Quorum**. The CLI command is `council`, the PyPI package is `council-ai`, and the Python import is `council`.
+**Naming note:** The product is **Quorum**. The CLI command and Python import are both `council`. Install from source; `council-ai` on public PyPI is a different project.
 
 ---
 
@@ -284,19 +284,9 @@ git tag -a v1.0.0 -m "Quorum v1.0.0"
 git push origin v1.0.0
 ```
 
-### PyPI trusted publishing (one-time)
+### PyPI publishing
 
-If you want `pip install council-ai` to work from PyPI:
-
-1. Create an account at [pypi.org](https://pypi.org)
-2. On PyPI → Account → Publishing → Add trusted publisher:
-   - Project: `council-ai`
-   - Owner: `laithtak`
-   - Repository: `Quorum`
-   - Workflow: `release.yml`
-   - Environment: `pypi`
-3. On GitHub → Settings → Environments → create environment named `pypi`
-4. Push or re-push the tag to trigger the release workflow
+Quorum cannot publish to PyPI under `council-ai` because that name is already taken. A future PyPI release needs a distinct distribution name; see [GitHub & PyPI Setup](GITHUB_SETUP.md#pypi-trusted-publishing).
 
 ### Docker image (GHCR)
 
@@ -347,7 +337,7 @@ Quorum/                     # Git repo root
 | OpenAI / Google auth errors | Check `.env` is in the **repo root** and keys are valid |
 | Ollama connection refused | Run `ollama serve` and ensure models are pulled |
 | CI fails on `pip install -e .` | Check `council-ai/pyproject.toml` is valid (classifiers belong under `[project]`, not `[project.urls]`) |
-| PyPI release fails | Complete trusted publishing setup (Section 10) before pushing tags |
+| PyPI release fails | Use a distinct distribution name and complete trusted publishing setup before releasing to PyPI |
 
 ---
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from council.providers.base import BaseProvider, CompletionResult, Message, ProviderConfig
 from council.counselor import Counselor
+from council.providers.base import BaseProvider, CompletionResult, Message, ProviderConfig
 from council.usage import TokenUsage
 
 

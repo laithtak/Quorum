@@ -8,8 +8,13 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-from .counselor import Counselor, DEFAULT_PERSONA
-from .env_keys import PROVIDER_ENV_KEYS, ensure_dotenv_loaded, provider_requires_key, resolve_api_key
+from .counselor import DEFAULT_PERSONA, Counselor
+from .env_keys import (
+    PROVIDER_ENV_KEYS,
+    ensure_dotenv_loaded,
+    provider_requires_key,
+    resolve_api_key,
+)
 from .middleware import MiddlewareStack
 from .middleware.cache_mw import CacheMiddleware
 from .middleware.logging_mw import LoggingMiddleware

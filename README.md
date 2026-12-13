@@ -14,7 +14,7 @@
 
 Instead of asking one model and hoping for the best, Quorum assembles a panel of AI counselors that **debate, challenge, and refine** each other's reasoning across multiple rounds before producing a single, synthesized response.
 
-> **Note:** The CLI command is `council` and the PyPI package is `council-ai`. The Python import is `council`. These names are stable for v1.0.
+> **Note:** The CLI command and Python import are both `council`.
 
 ```
 You → "How should I architect a real-time fraud detection system?"
@@ -43,16 +43,22 @@ You → "How should I architect a real-time fraud detection system?"
 
 ## Quickstart
 
-### Install
+### Install from source
+
+Quorum requires Python 3.10 or later. The `council-ai` name on public PyPI belongs to a different project, so install Quorum from this repository instead.
 
 ```bash
-pip install council-ai
-# or from source:
-cd council-ai
-pip install -e .
+git clone https://github.com/laithtak/Quorum.git
+cd Quorum
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ./council-ai
+council --help
 ```
 
-For web UI support: `pip install -e ".[web]"` (from `council-ai/`)
+On Windows PowerShell, create the environment with `py -3 -m venv .venv` and activate it with `.\.venv\Scripts\Activate.ps1` instead. The help command does not require an API key.
+
+For web UI support, run `python -m pip install -e "./council-ai[web]"` from the repository root.
 
 ### Option 1: CLI — One-liner
 

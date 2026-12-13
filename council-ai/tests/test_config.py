@@ -4,7 +4,7 @@ import warnings
 
 import pytest
 
-from council.config import build_from_dict, build_quick, _resolve_env
+from council.config import _resolve_env, build_from_dict, build_quick
 from council.env_keys import resolve_api_key
 from council.providers import available_providers
 

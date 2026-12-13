@@ -33,7 +33,8 @@ class RetryMiddleware(Middleware):
             for attempt in range(self.max_retries + 1):
                 try:
                     return await complete_fn()
-                except Exception as exc:
+                # Provider SDKs expose different exception hierarchies.
+                except Exception as exc:  # noqa: BLE001
                     last_exc = exc
                     if attempt >= self.max_retries:
                         break
