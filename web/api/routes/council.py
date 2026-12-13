@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from council.memory import StaleHistory
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -32,6 +33,7 @@ class AskResponse(BaseModel):
 
 def get_store() -> SessionStore:
     from ..main import store
+
     return store
 
 
@@ -47,7 +49,10 @@ async def ask(req: AskRequest) -> AskResponse:
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    result = await session.orchestrator.deliberate(req.query)
+    try:
+        result = await session.orchestrator.deliberate(req.query)
+    except StaleHistory as exc:
+        raise HTTPException(status_code=409, detail="Session history changed") from exc
     return AskResponse(
         final_response=result.final_response,
         turns=[

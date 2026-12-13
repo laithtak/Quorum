@@ -2,6 +2,13 @@
 
 All notable changes to Council AI (Quorum) are documented here.
 
+## Unreleased
+
+- Added request-scoped execution records and cancellation for the shared
+  collection and turn-streaming pipeline. Cached replies no longer add usage.
+- Concurrent stale memory writes now raise StaleHistory (HTTP 409). Inspect
+  result.usage instead of reading counters on configured counselors.
+
 ## [1.0.0] — 2025-06-25
 
 ### Added

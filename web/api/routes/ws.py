@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from contextlib import aclosing
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-
+from council.memory import StaleHistory
 from council.models import TurnRecord
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 router = APIRouter(tags=["websocket"])
 
@@ -31,32 +32,46 @@ async def deliberation_stream(websocket: WebSocket, session_id: str) -> None:
                 await websocket.send_json({"type": "error", "message": "Missing query"})
                 continue
 
-            async for item in session.orchestrator.deliberate_stream(query):
-                if isinstance(item, TurnRecord):
-                    await websocket.send_json({
-                        "type": "turn",
-                        "counselor_name": item.counselor_name,
-                        "model": item.model,
-                        "round": item.round,
-                        "content": item.content,
-                    })
-                else:
-                    usage_list, total_cost = session.orchestrator._aggregate_usage()
-                    await websocket.send_json({
-                        "type": "final",
-                        "content": item,
-                        "usage": [
+            run = session.orchestrator.prepare(query)
+            async with aclosing(run.stream()) as stream:
+                async for item in stream:
+                    if isinstance(item, TurnRecord):
+                        await websocket.send_json(
                             {
-                                "counselor_name": u.counselor_name,
-                                "model": u.model,
-                                "prompt_tokens": u.usage.prompt_tokens,
-                                "completion_tokens": u.usage.completion_tokens,
-                                "total_tokens": u.usage.total_tokens,
-                                "estimated_cost_usd": u.usage.estimated_cost_usd,
+                                "type": "turn",
+                                "counselor_name": item.counselor_name,
+                                "model": item.model,
+                                "round": item.round,
+                                "content": item.content,
                             }
-                            for u in usage_list
-                        ],
-                        "total_cost_usd": total_cost,
-                    })
+                        )
+                    else:
+                        usage_list, total_cost = (
+                            run.result.usage,
+                            run.result.total_cost_usd,
+                        )
+                        await websocket.send_json(
+                            {
+                                "type": "final",
+                                "content": item,
+                                "usage": [
+                                    {
+                                        "counselor_name": u.counselor_name,
+                                        "model": u.model,
+                                        "prompt_tokens": u.usage.prompt_tokens,
+                                        "completion_tokens": u.usage.completion_tokens,
+                                        "total_tokens": u.usage.total_tokens,
+                                        "estimated_cost_usd": u.usage.estimated_cost_usd,
+                                    }
+                                    for u in usage_list
+                                ],
+                                "total_cost_usd": total_cost,
+                            }
+                        )
+    except StaleHistory:
+        await websocket.send_json(
+            {"type": "error", "message": "Session history changed"}
+        )
+        await websocket.close(code=1008)
     except WebSocketDisconnect:
         pass

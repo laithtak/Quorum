@@ -26,7 +26,7 @@ class SessionStore:
 
     def create(self, config: dict[str, Any]) -> str:
         session_id = str(uuid.uuid4())
-        memory = ConversationMemory()
+        memory = ConversationMemory(session_id=uuid.UUID(session_id))
         orchestrator = build_from_dict(config)
         orchestrator.memory = memory
         self._sessions[session_id] = Session(

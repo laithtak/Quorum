@@ -1,9 +1,25 @@
 # Quorum 2.0 delivery plan
 
-01 is submitted for review. All subsequent items are proposed. See the
+01 merged in [PR #2](https://github.com/laithtak/Quorum/pull/2). Item 02 is under review. Items 03–20 are proposed. See the
 [audit](audits/repository-audit.md), [current design](architecture/current-state.md),
 [RFC](architecture/target-state.md), [run ownership](adr/001-run-ownership.md)
 and [agreement decision](adr/002-agreement.md).
+
+## Item 02 evidence
+
+The [execution contract](architecture/execution.md) is exercised in
+council-ai/tests/test_execution.py and test_execution_adapters.py. Local
+Python 3.12 coverage reached 99% in execution.py and 98% in orchestrator.py.
+The next SDK change is structured consensus (03).
+
+## P0 deployment gate · pulled forward from 16
+
+Keep REST and WebSocket services confined to trusted environments. Block
+external deployment until tests verify server-only credential forwarding to
+approved destinations, rejection of untrusted endpoints, SSRF defenses and
+outbound network restrictions, session authorization, config redaction,
+cache isolation by tenant and provider settings, restricted CORS and socket
+origins. Session IDs and local cache scopes alone do not satisfy this gate.
 
 ## Dependencies
 

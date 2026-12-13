@@ -39,11 +39,9 @@ class RetryMiddleware(Middleware):
                     if attempt >= self.max_retries:
                         break
                     logger.warning(
-                        "Retry %d/%d for %s: %s",
+                        "Retry %d/%d after provider failure",
                         attempt + 1,
                         self.max_retries,
-                        counselor_name,
-                        exc,
                     )
                     await asyncio.sleep(delay)
                     delay *= self.backoff

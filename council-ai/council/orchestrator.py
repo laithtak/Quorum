@@ -4,17 +4,27 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
+from copy import copy
 from dataclasses import dataclass, field
 from enum import Enum
+from uuid import UUID
 
 from .consensus import check_consensus
 from .counselor import Counselor
+from .execution import EngineName, Journal, Record, Round, Settings, State
 from .memory import ConversationMemory
 from .middleware import MiddlewareStack
 from .models import TurnRecord
 from .providers.base import Message
-from .synthesis import SYNTHESIS_PROMPT, SingleSynthesizer, SynthesisEngine
+from .synthesis import (
+    SYNTHESIS_PROMPT,
+    ConsensusChecker,
+    RankedSynthesizer,
+    SingleSynthesizer,
+    SynthesisEngine,
+    VotingSynthesizer,
+)
 from .usage import CounselorUsage
 
 logger = logging.getLogger("council")
@@ -47,6 +57,7 @@ class DeliberationResult:
     rounds_completed: int = 0
     usage: list[CounselorUsage] = field(default_factory=list)
     total_cost_usd: float = 0.0
+    execution: Record | None = field(default=None, compare=False, repr=False)
 
     @property
     def transcript(self) -> str:
@@ -107,10 +118,82 @@ class Orchestrator:
             for counselor in self.counselors:
                 counselor.middleware = middleware
 
-    def _build_discussion(self, query: str) -> list[Message]:
-        if self.memory:
-            return self.memory.get_context() + [Message(role="user", content=query)]
-        return [Message(role="user", content=query)]
+    def prepare(self, query: str, *, request_id: UUID | None = None) -> Run:
+        return Run(self, query, request_id)
+
+    async def deliberate(self, query: str) -> DeliberationResult:
+        return await self.prepare(query).collect()
+
+    def deliberate_stream(self, query: str) -> AsyncGenerator[TurnRecord | str, None]:
+        return self.prepare(query).stream()
+
+
+@dataclass(frozen=True)
+class Proposal:
+    member: Counselor
+    text: str
+
+
+class Run:
+    """One invocation. Keep the handle to inspect failed or cancelled executions."""
+
+    def __init__(self, owner: Orchestrator, query: str, request_id: UUID | None):
+        self.memory = owner.memory
+        self.middleware = owner.middleware
+        self.engine = copy(owner.synthesis_engine)
+        engines: dict[type[SynthesisEngine], EngineName] = {
+            SingleSynthesizer: "single",
+            VotingSynthesizer: "voting",
+            RankedSynthesizer: "ranked",
+            ConsensusChecker: "consensus",
+        }
+        self.settings = Settings(
+            rounds=owner.rounds,
+            until_consensus=owner.until_consensus,
+            max_rounds=owner.max_rounds,
+            parallel=owner.parallel_within_round,
+            counselors=len(owner.counselors),
+            judge_index=owner.synthesizer_index,
+            strategy=owner.synthesis.value
+            if isinstance(owner.synthesis, SynthesisStrategy)
+            else owner.synthesis,
+            engine=engines.get(type(self.engine), "custom"),
+        )
+        self._journal = Journal(
+            self.settings, request_id, self.memory.session_id if self.memory else None
+        )
+        self.counselors = [c.scoped(self._journal, i) for i, c in enumerate(owner.counselors)]
+        self.result = DeliberationResult(query=query)
+
+    @property
+    def record(self) -> Record | None:
+        return self._journal.record
+
+    @property
+    def state(self) -> State:
+        return self._journal.state
+
+    def schedule(self) -> asyncio.Task[DeliberationResult]:
+        """Schedule collection and account for cancellation before the first loop tick."""
+        task = asyncio.create_task(self.collect())
+
+        def on_done(done: asyncio.Task[DeliberationResult]) -> None:
+            if done.cancelled() and self.state == State.PENDING:
+                self.cancel_pending()
+
+        task.add_done_callback(on_done)
+        return task
+
+    def cancel_pending(self) -> None:
+        if self._journal.state != State.PENDING:
+            raise ValueError("Only pending runs can be cancelled before dispatch")
+        self._journal.transition(State.CANCELLED)
+        self.result.execution = self.record
+
+    async def collect(self) -> DeliberationResult:
+        async for _ in self.stream():
+            pass
+        return self.result
 
     def _aggregate_usage(self) -> tuple[list[CounselorUsage], float]:
         usage_list: list[CounselorUsage] = []
@@ -128,197 +211,107 @@ class Orchestrator:
                 total_cost += u.estimated_cost_usd
         return usage_list, total_cost
 
-    def _reset_usage(self) -> None:
-        for counselor in self.counselors:
-            counselor.reset_usage()
+    async def _propose(self, member: Counselor, discussion: list[Message]) -> Proposal:
+        try:
+            return Proposal(member, await member.respond(discussion))
+        except Exception:  # noqa: BLE001 - preserve SDK-specific proposal failure handling
+            # Legacy placeholder remains part of the transcript until item 04.
+            return Proposal(member, f"[{member.name} was unable to respond this round.]")
 
-    async def _run_round(
-        self, discussion: list[Message], round_num: int
-    ) -> list[tuple[Counselor, str]]:
-        if self.parallel_within_round:
-            return await self._run_round_parallel(discussion, round_num)
-        return await self._run_round_sequential(discussion, round_num)
-
-    def _append_round_turns(
-        self,
-        responses: list[tuple[Counselor, str]],
-        round_num: int,
-        discussion: list[Message],
-        turns: list[TurnRecord],
-    ) -> None:
-        for counselor, response in responses:
-            turn = TurnRecord(
-                counselor_name=counselor.name,
-                model=counselor.provider.model_name,
-                round=round_num,
-                content=response,
-            )
-            turns.append(turn)
-            discussion.append(
-                Message(role="assistant", content=f"[{counselor.name}]: {response}")
-            )
-
-    async def _maybe_check_consensus(
-        self,
-        discussion: list[Message],
-        round_num: int,
-        turns: list[TurnRecord],
-    ) -> bool:
-        """Return True if deliberation should stop (consensus reached or cap hit)."""
-        judge = self.counselors[self.synthesizer_index % len(self.counselors)]
-        agreed, _verdict, consensus_turn = await check_consensus(
-            judge, discussion, round_num
-        )
-        turns.append(consensus_turn)
-        if agreed:
-            return True
-        if round_num >= self.max_rounds:
-            logger.warning(
-                "Reached max_rounds (%d) without consensus; proceeding to synthesis.",
-                self.max_rounds,
-            )
-            return True
-        return False
-
-    async def deliberate(self, query: str) -> DeliberationResult:
-        """Run the full deliberation and return the result."""
-        self._reset_usage()
-        result = DeliberationResult(query=query)
-        discussion = self._build_discussion(query)
-
-        if self.middleware:
-            await self.middleware.before_deliberation(query, self.counselors)
-
-        round_num = 0
-        while True:
-            round_num += 1
-            responses = await self._run_round(discussion, round_num)
-            self._append_round_turns(responses, round_num, discussion, result.turns)
-            result.rounds_completed = round_num
-
-            if self.until_consensus:
-                if await self._maybe_check_consensus(discussion, round_num, result.turns):
-                    break
-            elif round_num >= self.rounds:
-                break
-
-        final, extra_turns = await self.synthesis_engine.synthesize(
-            self.counselors, discussion, result.turns
-        )
-        result.turns.extend(extra_turns)
-        result.final_response = final
-
-        usage_list, total_cost = self._aggregate_usage()
-        result.usage = usage_list
-        result.total_cost_usd = total_cost
-
-        if self.memory:
-            self.memory.add_exchange(query, result.final_response)
-
-        if self.middleware:
-            await self.middleware.after_deliberation(query, result)
-
-        return result
-
-    async def deliberate_stream(self, query: str) -> AsyncIterator[TurnRecord | str]:
-        """Stream turns as they happen. Yields TurnRecords during deliberation,
-        then yields the final response string."""
-        self._reset_usage()
-        discussion = self._build_discussion(query)
-        turns: list[TurnRecord] = []
-        rounds_completed = 0
-
-        if self.middleware:
-            await self.middleware.before_deliberation(query, self.counselors)
-
-        round_num = 0
-        while True:
-            round_num += 1
-            responses = await self._run_round(discussion, round_num)
-            for counselor, response in responses:
-                turn = TurnRecord(
-                    counselor_name=counselor.name,
-                    model=counselor.provider.model_name,
-                    round=round_num,
-                    content=response,
-                )
-                turns.append(turn)
-                discussion.append(
-                    Message(role="assistant", content=f"[{counselor.name}]: {response}")
-                )
-                yield turn
-
-            rounds_completed = round_num
-
-            if self.until_consensus:
-                agreed_or_cap = await self._maybe_check_consensus(
-                    discussion, round_num, turns
-                )
-                yield turns[-1]
-                if agreed_or_cap:
-                    break
-            elif round_num >= self.rounds:
-                break
-
-        final, extra_turns = await self.synthesis_engine.synthesize(
-            self.counselors, discussion, turns
-        )
-        for turn in extra_turns:
-            turns.append(turn)
-            yield turn
-
-        if self.memory:
-            self.memory.add_exchange(query, final)
-
-        if self.middleware:
-            result = DeliberationResult(
-                query=query,
-                turns=turns,
-                final_response=final,
-                rounds_completed=rounds_completed,
-            )
-            usage_list, total_cost = self._aggregate_usage()
-            result.usage = usage_list
-            result.total_cost_usd = total_cost
-            await self.middleware.after_deliberation(query, result)
-
-        yield final
-
-    async def _run_round_sequential(
-        self, discussion: list[Message], round_num: int
-    ) -> list[tuple[Counselor, str]]:
-        """Each counselor responds one at a time, seeing previous responses."""
-        results: list[tuple[Counselor, str]] = []
-        current_discussion = list(discussion)
-
-        for counselor in self.counselors:
+    async def _round(self, discussion: list[Message]) -> list[Proposal]:
+        if self.settings.parallel:
+            tasks = [
+                asyncio.create_task(self._propose(c, list(discussion))) for c in self.counselors
+            ]
             try:
-                response = await counselor.respond(current_discussion)
-            # Keep the round running when any provider raises an SDK error.
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    "Counselor %s failed in round %d: %s", counselor.name, round_num, exc
-                )
-                response = f"[{counselor.name} was unable to respond this round.]"
-            results.append((counselor, response))
-            current_discussion.append(
-                Message(role="assistant", content=f"[{counselor.name}]: {response}")
-            )
-        return results
+                return list(await asyncio.gather(*tasks))
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+        proposals = []
+        current = list(discussion)
+        for member in self.counselors:
+            proposal = await self._propose(member, current)
+            proposals.append(proposal)
+            current.append(Message(role="assistant", content=f"[{member.name}]: {proposal.text}"))
+        return proposals
 
-    async def _run_round_parallel(
-        self, discussion: list[Message], round_num: int
-    ) -> list[tuple[Counselor, str]]:
-        """All counselors respond simultaneously (they see the same context)."""
-        tasks = [counselor.respond(list(discussion)) for counselor in self.counselors]
-        raw = await asyncio.gather(*tasks, return_exceptions=True)
-        results: list[tuple[Counselor, str]] = []
-        for counselor, resp in zip(self.counselors, raw):
-            if isinstance(resp, Exception):
-                logger.warning(
-                    "Counselor %s failed in round %d: %s", counselor.name, round_num, resp
-                )
-                results.append((counselor, f"[{counselor.name} was unable to respond this round.]"))
-            else:
-                results.append((counselor, resp))
-        return results
+    async def stream(self) -> AsyncGenerator[TurnRecord | str, None]:
+        journal = self._journal
+        if journal.state == State.CANCELLED:
+            raise asyncio.CancelledError
+        if journal.state != State.PENDING:
+            raise ValueError("Run already consumed")
+        result = self.result
+        cfg = self.settings
+        try:
+            journal.transition(State.EXECUTING)
+            if self.memory:
+                journal.revision = self.memory.revision
+                journal.history = tuple((m.role, m.content) for m in self.memory.get_context())
+            discussion = [Message(role=r, content=t) for r, t in journal.history]
+            discussion.append(Message(role="user", content=result.query))
+            if self.middleware:
+                await self.middleware.before_deliberation(result.query, self.counselors)
+            limit = cfg.max_rounds if cfg.until_consensus else cfg.rounds
+            for number in range(1, limit + 1):
+                journal.transition(State.DELIBERATING)
+                stage = Round(number=number)
+                journal.emit("deliberation.round.started", stage)
+                proposals = await self._round(discussion)
+                for proposal in proposals:
+                    c = proposal.member
+                    turn = TurnRecord(
+                        counselor_name=c.name,
+                        model=c.provider.model_name,
+                        round=number,
+                        content=proposal.text,
+                    )
+                    result.turns.append(turn)
+                    discussion.append(
+                        Message(role="assistant", content=f"[{c.name}]: {proposal.text}")
+                    )
+                    yield turn
+                result.rounds_completed = number
+                agreed = False
+                if cfg.until_consensus:
+                    judge = self.counselors[cfg.judge_index % len(self.counselors)]
+                    agreed, _, verdict = await check_consensus(judge, discussion, number)
+                    result.turns.append(verdict)
+                    yield verdict
+                    if number == limit and not agreed:
+                        logger.warning(
+                            "Reached max_rounds (%d) without consensus; proceeding to synthesis.",
+                            limit,
+                        )
+                journal.emit("deliberation.round.completed", stage)
+                if agreed:
+                    break
+            journal.transition(State.SYNTHESIZING)
+            journal.emit("synthesis.started")
+            final, extra = await self.engine.synthesize(self.counselors, discussion, result.turns)
+            if not isinstance(final, str):
+                raise TypeError("Invalid synthesis result")
+            journal.emit("synthesis.completed")
+            for turn in extra:
+                result.turns.append(turn)
+                yield turn
+            result.final_response = final
+            result.usage, result.total_cost_usd = self._aggregate_usage()
+            if self.middleware:
+                await self.middleware.after_deliberation(result.query, result)
+            if self.memory and journal.revision is not None:
+                self.memory.commit(journal.revision, result.query, final)
+            partial = any(o.status == "failed" for o in journal.outcomes)
+            journal.transition(State.PARTIALLY_COMPLETED if partial else State.COMPLETED)
+        except (asyncio.CancelledError, GeneratorExit):
+            journal.transition(State.CANCELLED)
+            raise
+        except BaseException:
+            journal.transition(State.FAILED)
+            raise
+        finally:
+            result.execution = journal.record
+        yield final

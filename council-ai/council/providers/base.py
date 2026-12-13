@@ -36,6 +36,7 @@ class CompletionResult:
 
     text: str
     usage: TokenUsage | None = None
+    cached: bool = False
 
 
 class BaseProvider(abc.ABC):

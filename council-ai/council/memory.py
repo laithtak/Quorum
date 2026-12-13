@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID, uuid4
+
 from .providers.base import Message
 
 
@@ -10,18 +12,31 @@ def _estimate_tokens(text: str) -> int:
     return len(text) // 4
 
 
+class StaleHistory(RuntimeError):
+    """A different invocation committed or cleared history during this run."""
+
+
 class ConversationMemory:
     """Rolling conversation memory with automatic summarization."""
 
-    def __init__(self, max_tokens: int = 8000) -> None:
+    def __init__(self, max_tokens: int = 8000, *, session_id: UUID | None = None) -> None:
+        self.session_id = session_id or uuid4()
+        self.revision = 0
         self.max_tokens = max_tokens
         self._exchanges: list[tuple[str, str]] = []
 
     def add_exchange(self, query: str, response: str) -> None:
+        self.revision += 1
         self._exchanges.append((query, response))
 
     def clear(self) -> None:
+        self.revision += 1
         self._exchanges.clear()
+
+    def commit(self, revision: int, query: str, response: str) -> None:
+        if revision != self.revision:
+            raise StaleHistory("Session changed during execution")
+        self.add_exchange(query, response)
 
     def _messages_from_exchanges(self) -> list[Message]:
         messages: list[Message] = []
@@ -40,8 +55,10 @@ class ConversationMemory:
         oldest_asst = messages[1].content
         summary_chunk = f"User: {oldest_user}\nAssistant: {oldest_asst}"
         rest = messages[2:]
-        if rest and rest[0].role == "system" and rest[0].content.startswith(
-            "Prior conversation summary:"
+        if (
+            rest
+            and rest[0].role == "system"
+            and rest[0].content.startswith("Prior conversation summary:")
         ):
             existing = rest[0].content.removeprefix("Prior conversation summary:\n")
             rest[0] = Message(
@@ -63,9 +80,7 @@ class ConversationMemory:
     def to_dict(self) -> dict:
         return {
             "max_tokens": self.max_tokens,
-            "exchanges": [
-                {"query": q, "response": r} for q, r in self._exchanges
-            ],
+            "exchanges": [{"query": q, "response": r} for q, r in self._exchanges],
         }
 
     @classmethod

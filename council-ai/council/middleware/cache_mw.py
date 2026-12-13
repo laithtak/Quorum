@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextvars import ContextVar
 from pathlib import Path
 
 from ..providers.base import CompletionResult, Message
 from . import CompleteFn, Middleware
 
+cache_scope: ContextVar[str] = ContextVar("cache_scope", default="")
+
 
 def _cache_key(model: str, messages: list[Message]) -> str:
     payload = {
+        "scope": cache_scope.get(),
         "model": model,
         "messages": [{"role": m.role, "content": m.content} for m in messages],
     }
@@ -59,7 +63,7 @@ class CacheMiddleware(Middleware):
         async def wrapped() -> CompletionResult:
             cached = self._get(key)
             if cached is not None:
-                return cached
+                return CompletionResult(text=cached.text, cached=True)
             result = await complete_fn()
             self._set(key, result)
             return result

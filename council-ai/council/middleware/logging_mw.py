@@ -12,7 +12,7 @@ logger = logging.getLogger("council.middleware.logging")
 
 
 class LoggingMiddleware(Middleware):
-    """Log counselor name, model, and elapsed milliseconds."""
+    """Log the call label and elapsed milliseconds."""
 
     def wrap(
         self,
@@ -25,14 +25,10 @@ class LoggingMiddleware(Middleware):
     ) -> CompleteFn:
         async def wrapped() -> CompletionResult:
             start = time.perf_counter()
-            logger.info(
-                "Calling %s (%s via %s)", counselor_name, model, provider_name
-            )
+            logger.info("Calling %s", counselor_name)
             result = await complete_fn()
             elapsed_ms = (time.perf_counter() - start) * 1000
-            logger.info(
-                "%s completed in %.1f ms", counselor_name, elapsed_ms
-            )
+            logger.info("%s completed in %.1f ms", counselor_name, elapsed_ms)
             return result
 
         return wrapped
