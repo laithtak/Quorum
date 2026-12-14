@@ -1,0 +1,8 @@
+{
+  "name": "offline-smoke",
+  "strategies": ["single_cheap","single_strong","self_consistency","ensemble","majority_vote","quorum_fixed","quorum_consensus","reflection"],
+  "max_cases": 27,
+  "max_attempts": 800,
+  "budget": {"max_provider_attempts": 8, "max_total_tokens": 30000, "deadline_ms": 10000},
+  "raw": true
+}

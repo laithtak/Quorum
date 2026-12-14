@@ -35,3 +35,28 @@ jobs:
 
       - name: Pytest
         run: pytest tests/ -v
+
+      - name: Quorum Bench offline replay
+        if: matrix.python-version == '3.12'
+        working-directory: .
+        run: |
+          council bench run --config benchmarks/configs/offline.json --out benchmarks/results/smoke
+          python - <<'PY'
+          from pathlib import Path
+          from council.bench.report import report
+          results = report(Path("benchmarks/results/smoke"))
+          assert results["invariants"] == {"passed": 27, "total": 27}
+          assert len(results["strategies"]) == 8
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.python-version == '3.12'
+        with:
+          name: quorum-bench-synthetic
+          path: |
+            benchmarks/results/smoke/*.json
+            benchmarks/results/smoke/*.jsonl
+            benchmarks/results/smoke/*.md
+            benchmarks/results/smoke/*.csv
+          if-no-files-found: error
+          retention-days: 14

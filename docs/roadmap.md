@@ -1,6 +1,6 @@
 # Quorum 2.0 delivery plan
 
-01 merged in [PR #2](https://github.com/laithtak/Quorum/pull/2). 02 merged in [PR #3](https://github.com/laithtak/Quorum/pull/3). 03 merged in [PR #4](https://github.com/laithtak/Quorum/pull/4). Item 04 merged in [PR #6](https://github.com/laithtak/Quorum/pull/6) after the security boundary in [PR #5](https://github.com/laithtak/Quorum/pull/5). Item 05 is under review. See the
+01 merged in [PR #2](https://github.com/laithtak/Quorum/pull/2). 02 merged in [PR #3](https://github.com/laithtak/Quorum/pull/3). 03 merged in [PR #4](https://github.com/laithtak/Quorum/pull/4). Item 04 merged in [PR #6](https://github.com/laithtak/Quorum/pull/6) after the security boundary in [PR #5](https://github.com/laithtak/Quorum/pull/5). Item 05 merged in [PR #7](https://github.com/laithtak/Quorum/pull/7). Item 06 is under review. See the
 [audit](audits/repository-audit.md), [current design](architecture/current-state.md),
 [RFC](architecture/target-state.md), [run ownership](adr/001-run-ownership.md)
 and [agreement decision](adr/002-agreement.md).
@@ -37,9 +37,16 @@ provenance on exhaustion. Replay [ten offline cases](../benchmarks/fixtures/reso
 with tests/test_resources.py. The Python 3.12 suite grew from 202 to 272 passing tests
 and statement coverage from 91% to 93%. No quality or invoice accuracy claim follows.
 
-**Next is item 06, Quorum Bench.** Replay equivalent budgets across single,
-fixed-round and voting strategies. Save raw predictions, versions, seeds,
-accounting completeness, quality and latency for each case.
+## Item 06 evidence
+
+[Quorum Bench](../benchmarks/README.md) runs eight strategies over seven
+scripted scenarios and 20 independent operational replays. The 76 predictions
+exercise 27 invariant checks. The Python 3.12 suite grew from 272 to 320
+passing tests and statement coverage from 93% to 94%.
+
+**Next is item 07, controlled deliberation protocols.** Begin with paired
+comparisons under the [scientific decision gate](benchmark-methodology.md).
+No live evidence supports a protocol change yet.
 
 ## P0 deployment gate · pulled forward from 16
 
