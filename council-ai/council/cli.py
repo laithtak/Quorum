@@ -12,6 +12,7 @@ from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.table import Table
 
+from .bench.commands import app as bench_app
 from .config import build_quick, load_config
 from .env_keys import ensure_dotenv_loaded
 from .memory import ConversationMemory
@@ -25,6 +26,7 @@ app = typer.Typer(
     help="🏛️  Quorum — multi-model deliberation before every response.",
     add_completion=False,
 )
+app.add_typer(bench_app, name="bench")
 console = Console()
 
 

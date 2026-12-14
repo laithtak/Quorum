@@ -36,10 +36,20 @@ You → "How should I architect a real-time fraud detection system?"
 
 ## Why?
 
-- **Better answers** — Multiple perspectives catch blind spots a single model misses.
-- **Reduced hallucination** — Models fact-check each other during deliberation.
+- **Compare strategies** — [Quorum Bench](benchmarks/README.md) measures correctness, disagreement, cost and latency against single-model controls.
+- **Inspect dissent** — Agreement can still be wrong. Deliberation provides no independent fact check.
 - **Diverse reasoning** — Mix analytical, creative, and pragmatic thinkers.
 - **Your models, your rules** — Use any combination of cloud APIs and local models.
+
+## Offline benchmark
+
+After installing from source, run from the repository root without credentials.
+
+```bash
+council bench run --config benchmarks/configs/offline.json --out benchmarks/results/demo
+```
+
+The [methodology](docs/benchmark-methodology.md) separates synthetic regressions from measured model performance.
 
 ## Quickstart
 

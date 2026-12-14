@@ -1,0 +1,18 @@
+{
+  "name": "gsm8k-pilot",
+  "adapter": "gsm8k",
+  "revision": "local-main-snapshot-1",
+  "split":"test",
+  "sample":30,
+  "max_cases":30,
+  "strategies":["single_cheap","single_strong","ensemble","quorum_fixed","quorum_consensus"],
+  "models":["gpt-4.1-mini-2025-04-14","gpt-4.1-2025-04-14"],
+  "rates":[{"input_usd":0.4,"output_usd":1.6,"version":1},{"input_usd":2,"output_usd":8,"version":1}],
+  "live":true,
+  "mode":"fixed_cost",
+  "rounds":2,
+  "budget":{"max_cost_usd":"0.05","max_provider_attempts":7,"max_total_tokens":30000,"deadline_ms":30000},
+  "max_usd":"7.50",
+  "max_attempts":1050,
+  "concurrency":2
+}

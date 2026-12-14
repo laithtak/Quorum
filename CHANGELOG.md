@@ -4,6 +4,11 @@ All notable changes to Council AI (Quorum) are documented here.
 
 ## Unreleased
 
+- Added Quorum Bench with eight protocols, local dataset adapters, resumable
+  execution, resource controls and paired statistical reports. See the
+  [CLI guide](benchmarks/README.md). No live inference by default.
+- Cache identity includes history eligibility. Hits now recheck the deadline.
+
 - Added [opt-in run budgets](docs/architecture/resource-management.md)
   with atomic attempt admission, context checks, deadline cleanup and an
   immutable spending summary. Budget exhaustion skips the session write.

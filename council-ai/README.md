@@ -34,3 +34,25 @@ async def evaluate(members, question):
 
 Exhaustion defaults to an empty answer. Inspect the record even if text is
 present. An opt-in best_available answer carries the original candidate ID.
+
+## Quorum Bench SDK
+
+From the source checkout root, use the [CLI guide](../benchmarks/README.md)
+or the async API with a fresh output directory.
+
+```python
+from pathlib import Path
+from council.bench.data import Experiment
+from council.bench.runner import execute
+from council.bench.report import report
+
+async def smoke():
+    root = Path("benchmarks")
+    cfg = Experiment.model_validate_json((root / "configs/offline.json").read_text())
+    out = root / "results/sdk-demo"
+    await execute(cfg, root / "fixtures", out)
+    return report(out)
+```
+
+See the [architecture](../docs/architecture/benchmarking.md) and
+[comparison ADR](../docs/adr/004-fair-comparison.md).

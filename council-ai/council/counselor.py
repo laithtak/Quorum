@@ -88,6 +88,9 @@ class Counselor:
         try:
             if dispatch.cached:
                 cfg = self.provider.config
+                history = (
+                    {id(m) for m in journal.ledger.history} if journal and journal.ledger else set()
+                )
                 key = json.dumps(
                     [
                         self.provider.scope,
@@ -99,6 +102,7 @@ class Counselor:
                         cfg.max_tokens,
                         cfg.extra,
                         cfg.context_window,
+                        [id(m) in history for m in messages],
                         (journal.ledger.policy.context_window, journal.ledger.policy.overflow)
                         if journal and journal.ledger
                         else None,
@@ -117,6 +121,14 @@ class Counselor:
                 if self.middleware
                 else await complete()
             )
+            if (
+                result
+                and isinstance(result, CompletionResult)
+                and result.cached
+                and journal
+                and journal.ledger
+            ):
+                journal.ledger.check()
             if (
                 not isinstance(result, CompletionResult)
                 or not isinstance(result.text, str)
